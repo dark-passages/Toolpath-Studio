@@ -132,6 +132,7 @@ function clampSettingsToMachine(
 export default function App() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const configFileInputRef = useRef<HTMLInputElement>(null);
+  const imageLoadTokenRef = useRef(0);
   const [configNotice, setConfigNotice] = useState<{ kind: 'success' | 'error'; message: string } | null>(null);
   const noticeTimerRef = useRef<number | null>(null);
 
@@ -920,7 +921,7 @@ export default function App() {
 
   const handleSaveConfig = () => {
     const payload = {
-      format: 'toolpath-studio-config',
+      format: 'toolpath-studio-project',
       version: 1,
       appVersion: packageJson.version,
       savedAt: new Date().toISOString(),
@@ -931,21 +932,26 @@ export default function App() {
       customMaterials,
       customTools,
       settings,
+      drawings,
+      drawingSeq: drawingSeqRef.current,
+      imageLayer,
+      dismissedDiagIds: Array.from(dismissedDiagIds),
+      projection,
     };
     try {
-      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+      const blob = new Blob([JSON.stringify(payload)], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       const dateStamp = new Date().toISOString().slice(0, 10);
       a.href = url;
-      a.download = `toolpath-config-${dateStamp}.json`;
+      a.download = `toolpath-project-${dateStamp}.json`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-      showConfigNotice('success', 'Configuration saved');
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      showConfigNotice('success', 'Project saved');
     } catch {
-      showConfigNotice('error', 'Failed to save configuration');
+      showConfigNotice('error', 'Failed to save project');
     }
   };
 
@@ -953,20 +959,14 @@ export default function App() {
     try {
       const raw = await file.text();
       const parsed = JSON.parse(raw) as Record<string, unknown>;
-      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-        showConfigNotice('error', 'Invalid configuration file');
-        return;
-      }
-
-      const hasKnownField =
-        'settings' in parsed ||
-        'machine' in parsed ||
-        'tableProfiles' in parsed ||
-        'customMaterials' in parsed ||
-        'customTools' in parsed ||
-        'theme' in parsed;
-      if (!hasKnownField) {
-        showConfigNotice('error', 'Unrecognized configuration file');
+      if (
+        !parsed ||
+        typeof parsed !== 'object' ||
+        Array.isArray(parsed) ||
+        parsed.format !== 'toolpath-studio-project' ||
+        parsed.version !== 1
+      ) {
+        showConfigNotice('error', 'Invalid or unsupported project file');
         return;
       }
 
@@ -974,99 +974,109 @@ export default function App() {
         setTheme(parsed.theme);
       }
 
-      let nextMachine = machine;
-      if (parsed.machine && typeof parsed.machine === 'object' && !Array.isArray(parsed.machine)) {
-        const m = parsed.machine as Partial<MachineProfile>;
-        const base = typeof m.id === 'string' ? getDeviceProfileById(m.id) : machine;
-        if (!base.supportsTableConfigurator) {
-          setActiveTab((tab) => (tab === 'table' ? 'workspace' : tab));
+      if (parsed.projection === '2d' || parsed.projection === 'iso') {
+        setProjection(parsed.projection);
+      }
+
+      const m = parsed.machine as Partial<MachineProfile>;
+      const baseMachine = getDeviceProfileById(typeof m?.id === 'string' ? m.id : undefined);
+      if (!baseMachine.supportsTableConfigurator) {
+        setActiveTab((tab) => (tab === 'table' ? 'workspace' : tab));
+      }
+      const nextMachine: MachineProfile = {
+        ...baseMachine,
+        workAreaX:
+          baseMachine.supportsTableConfigurator &&
+          typeof m?.workAreaX === 'number' &&
+          Number.isFinite(m.workAreaX) &&
+          m.workAreaX >= 200
+            ? m.workAreaX
+            : baseMachine.workAreaX,
+        workAreaY:
+          baseMachine.supportsTableConfigurator &&
+          typeof m?.workAreaY === 'number' &&
+          Number.isFinite(m.workAreaY) &&
+          m.workAreaY >= 200
+            ? m.workAreaY
+            : baseMachine.workAreaY,
+      };
+      setMachine(nextMachine);
+
+      const loadedTables = Array.isArray(parsed.tableProfiles) && parsed.tableProfiles.length > 0
+        ? (parsed.tableProfiles as TableProfile[])
+        : DEFAULT_TABLE_PROFILES;
+      setTableProfiles(loadedTables);
+      const matchedTable = loadedTables.find((tp) => tp.id === parsed.activeTableId);
+      setActiveTableId(matchedTable ? matchedTable.id : loadedTables[0].id);
+
+      setCustomMaterials(Array.isArray(parsed.customMaterials) ? (parsed.customMaterials as MaterialPreset[]) : []);
+      setCustomTools(Array.isArray(parsed.customTools) ? (parsed.customTools as ToolBit[]) : []);
+
+      const loadedDrawings = Array.isArray(parsed.drawings) ? (parsed.drawings as ImportedDrawing[]) : [];
+      setDrawings(loadedDrawings);
+      setSelectedPathIds(new Set());
+      setHighlightedPathId(null);
+
+      let maxSeq =
+        typeof parsed.drawingSeq === 'number' && Number.isFinite(parsed.drawingSeq)
+          ? Math.floor(parsed.drawingSeq)
+          : 1;
+      for (const d of loadedDrawings) {
+        const match = /^dwg-(\d+)$/.exec(d.id);
+        if (match) {
+          maxSeq = Math.max(maxSeq, Number(match[1]) + 1);
         }
-        nextMachine = {
-          ...base,
-          workAreaX:
-            base.supportsTableConfigurator &&
-            typeof m.workAreaX === 'number' &&
-            Number.isFinite(m.workAreaX) &&
-            m.workAreaX >= 200
-              ? m.workAreaX
-              : base.workAreaX,
-          workAreaY:
-            base.supportsTableConfigurator &&
-            typeof m.workAreaY === 'number' &&
-            Number.isFinite(m.workAreaY) &&
-            m.workAreaY >= 200
-              ? m.workAreaY
-              : base.workAreaY,
+      }
+      drawingSeqRef.current = Math.max(1, maxSeq);
+
+      const token = ++imageLoadTokenRef.current;
+      const layer = parsed.imageLayer as ImageLayerState | null;
+      if (layer && typeof layer === 'object' && typeof layer.dataUrl === 'string' && layer.dataUrl.length > 0) {
+        setImageLayer(layer);
+        setIsImageSelected(false);
+        const img = new Image();
+        img.onload = () => {
+          if (imageLoadTokenRef.current === token) {
+            setImageElement(img);
+          }
         };
-        setMachine(nextMachine);
+        img.onerror = () => {
+          if (imageLoadTokenRef.current === token) {
+            setImageElement(null);
+            showConfigNotice('error', 'Project loaded, but raster image could not be decoded');
+          }
+        };
+        img.src = layer.dataUrl;
+      } else {
+        setImageLayer(null);
+        setImageElement(null);
+        setIsImageSelected(false);
       }
 
-      let nextTables = tableProfiles;
-      if (Array.isArray(parsed.tableProfiles) && parsed.tableProfiles.length > 0) {
-        const validTables = (parsed.tableProfiles as TableProfile[]).filter(
-          (tp) => tp && typeof tp === 'object' && typeof tp.id === 'string' && typeof tp.name === 'string'
-        );
-        if (validTables.length > 0) {
-          nextTables = validTables.map((p) => ({
-            ...p,
-            anchorClearanceMm: Math.max(
-              140,
-              typeof p.anchorClearanceMm === 'number' && Number.isFinite(p.anchorClearanceMm)
-                ? p.anchorClearanceMm
-                : 140
-            ),
-            scaleX: typeof p.scaleX === 'number' && Number.isFinite(p.scaleX) ? p.scaleX : 1.0,
-            scaleY: typeof p.scaleY === 'number' && Number.isFinite(p.scaleY) ? p.scaleY : 1.0,
-          }));
-          setTableProfiles(nextTables);
-        }
-      }
+      setDismissedDiagIds(
+        new Set(
+          Array.isArray(parsed.dismissedDiagIds)
+            ? parsed.dismissedDiagIds.filter((id): id is string => typeof id === 'string')
+            : []
+        )
+      );
 
-      if (typeof parsed.activeTableId === 'string') {
-        const match = nextTables.find((tp) => tp.id === parsed.activeTableId);
-        setActiveTableId(match ? match.id : nextTables[0].id);
-      } else if (!nextTables.some((tp) => tp.id === activeTableId)) {
-        setActiveTableId(nextTables[0].id);
-      }
+      setSettings(
+        clampSettingsToMachine(
+          {
+            ...DEFAULT_TOOLPATH_SETTINGS,
+            ...(parsed.settings as Partial<ToolpathSettings>),
+          },
+          nextMachine
+        )
+      );
 
-      if (Array.isArray(parsed.customMaterials)) {
-        const validMats = (parsed.customMaterials as MaterialPreset[]).filter(
-          (m) => m && typeof m === 'object' && typeof m.id === 'string' && typeof m.name === 'string'
-        );
-        setCustomMaterials(validMats);
-      }
-
-      if (Array.isArray(parsed.customTools)) {
-        const validTools = (parsed.customTools as ToolBit[]).filter(
-          (t) => t && typeof t === 'object' && typeof t.id === 'string' && typeof t.name === 'string'
-        );
-        setCustomTools(validTools);
-      }
-
-      const prevOrigin = getMachineOrigin(machine);
-      if (parsed.settings && typeof parsed.settings === 'object' && !Array.isArray(parsed.settings)) {
-        const s = parsed.settings as Partial<ToolpathSettings>;
-        setSettings((prev) =>
-          clampSettingsToMachine(
-            {
-              ...DEFAULT_TOOLPATH_SETTINGS,
-              ...prev,
-              ...s,
-            },
-            nextMachine
-          )
-        );
-        setIsPlaying(false);
-        setSimTimeSec(0);
-      } else if (nextMachine !== machine) {
-        setSettings((prev) => clampSettingsToMachine(prev, nextMachine, prevOrigin));
-        setIsPlaying(false);
-        setSimTimeSec(0);
-      }
-
+      setIsPlaying(false);
+      setSimTimeSec(0);
+      setFitTrigger((n) => n + 1);
       showConfigNotice('success', `Loaded ${file.name}`);
     } catch {
-      showConfigNotice('error', 'Could not read configuration file');
+      showConfigNotice('error', 'Could not read project file');
     }
   };
 
@@ -1126,6 +1136,7 @@ export default function App() {
           }
           onCancel={() => setPendingImageImport(null)}
           onConfirm={() => {
+            imageLoadTokenRef.current++;
             setImageElement(pendingImageImport.element);
             setImageLayer(pendingImageImport.layer);
             setPendingImageImport(null);
@@ -1179,8 +1190,8 @@ export default function App() {
           <button
             type="button"
             onClick={handleSaveConfig}
-            title="Save configuration (JSON)"
-            aria-label="Save configuration"
+            title="Save project (JSON)"
+            aria-label="Save project"
             className="px-2 py-1 rounded-md border border-[#323846] bg-[#1b2029] hover:bg-[#262c38] text-slate-200 text-[11px] font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
           >
             <Save className="w-3.5 h-3.5 text-amber-400 shrink-0" />
@@ -1189,8 +1200,8 @@ export default function App() {
           <button
             type="button"
             onClick={() => configFileInputRef.current?.click()}
-            title="Load configuration (JSON)"
-            aria-label="Load configuration"
+            title="Load project (JSON)"
+            aria-label="Load project"
             className="px-2 py-1 rounded-md border border-[#323846] bg-[#1b2029] hover:bg-[#262c38] text-slate-200 text-[11px] font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
           >
             <FolderOpen className="w-3.5 h-3.5 text-amber-400 shrink-0" />
@@ -1348,6 +1359,7 @@ export default function App() {
                   setImageLayer((prev) => (prev ? { ...prev, ...patch } : prev))
                 }
                 onRemoveImageLayer={() => {
+                  imageLoadTokenRef.current++;
                   setImageLayer(null);
                   setImageElement(null);
                   setIsImageSelected(false);
@@ -1659,6 +1671,7 @@ export default function App() {
                     setHighlightedPathId((prev) => (prev && selectedPathIds.has(prev) ? null : prev));
                   }
                   if (isImageSelected) {
+                    imageLoadTokenRef.current++;
                     setImageLayer(null);
                     setImageElement(null);
                     setIsImageSelected(false);
@@ -1881,6 +1894,7 @@ export default function App() {
                   setImageLayer((prev) => (prev ? { ...prev, ...patch } : prev))
                 }
                 onRemoveImageLayer={() => {
+                  imageLoadTokenRef.current++;
                   setImageLayer(null);
                   setImageElement(null);
                   setIsImageSelected(false);

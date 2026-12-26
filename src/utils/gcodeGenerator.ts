@@ -25,6 +25,23 @@ function signedArea(pts: Point2D[]): number {
   return area / 2;
 }
 
+/**
+ * Normalize a closed contour's winding order for consistent CNC routing
+ * (conventional milling for a CW-spinning spindle: part/wall stays on the right).
+ * - 'cw'  (signedArea < 0): outside profiles, closed on-path & center cuts
+ * - 'ccw' (signedArea > 0): inside cutouts & pocket perimeter outlines
+ */
+function ensureClosedWinding<T extends Point2D>(pts: T[], direction: 'cw' | 'ccw'): T[] {
+  if (pts.length < 3) return pts;
+  const isClosedLoop =
+    Math.hypot(pts[0].x - pts[pts.length - 1].x, pts[0].y - pts[pts.length - 1].y) < 0.05;
+  const ring = isClosedLoop ? pts.slice(0, -1) : pts;
+  if (ring.length < 3) return pts;
+  const area = signedArea(ring);
+  const needsReverse = direction === 'cw' ? area > 0 : area < 0;
+  return needsReverse ? [...pts].reverse() : pts;
+}
+
 // Compute simple mitered offset polyline for closed contours (positive = outward for CCW)
 function offsetClosedPolygon(points: Point2D[], offsetMm: number): Point2D[] {
   if (Math.abs(offsetMm) < 0.001 || points.length < 3) return points;
@@ -2008,16 +2025,18 @@ export function generateGCodeAndToolpath(params: {
         let finishPolylines: Point2D[][] = [];
 
         if (path.isClosed && side === 'on') {
-          finishPolylines = [worldPts];
+          finishPolylines = [ensureClosedWinding(worldPts, 'cw')];
         } else if (side === 'on' || !path.isClosed) {
           finishPolylines = [worldPts];
         } else if (side === 'outside') {
-          finishPolylines = [offsetClosedPolygon(worldPts, toolRadius)];
+          finishPolylines = [ensureClosedWinding(offsetClosedPolygon(worldPts, toolRadius), 'cw')];
         } else if (side === 'inside') {
-          finishPolylines = [offsetClosedPolygon(worldPts, -toolRadius)];
+          finishPolylines = [ensureClosedWinding(offsetClosedPolygon(worldPts, -toolRadius), 'ccw')];
         } else if (side === 'center') {
           if (tool.kind !== 'vbit' || !path.isClosed) {
-            finishPolylines = [worldPts];
+            finishPolylines = [
+              path.isClosed ? ensureClosedWinding(worldPts, 'cw') : worldPts,
+            ];
           }
         } else if (side === 'pocket') {
           const step = Math.max(0.5, tool.diameterMm * (settings.stepoverPct / 100));
@@ -2028,7 +2047,7 @@ export function generateGCodeAndToolpath(params: {
               pp.length > 2 &&
               Math.hypot(pp[0].x - pp[pp.length - 1].x, pp[0].y - pp[pp.length - 1].y) < 0.05;
             if (ppClosed) {
-              finishPolylines.push(pp);
+              finishPolylines.push(ensureClosedWinding(pp, 'ccw'));
             } else {
               rawClearing.push(pp);
             }
@@ -2464,10 +2483,11 @@ export function generateGCodeAndToolpath(params: {
                   chain[0].x - chain[chain.length - 1].x,
                   chain[0].y - chain[chain.length - 1].y
                 ) < 0.05;
+              const orientedChain = isClosedChain ? ensureClosedWinding(chain, 'cw') : chain;
 
               for (let pIdx = 0; pIdx < chainPasses; pIdx++) {
                 const passCap = pIdx === chainPasses - 1 ? chainMaxDepth : (pIdx + 1) * chainStep;
-                const passChain = !isClosedChain && pIdx % 2 === 1 ? [...chain].reverse() : chain;
+                const passChain = !isClosedChain && pIdx % 2 === 1 ? [...orientedChain].reverse() : orientedChain;
                 const entryPt = passChain[0];
                 const entryTargetZ = -Math.min(entryPt.depth, passCap);
                 const stayInLine = pIdx > 0 || connectedToCur;
