@@ -1,0 +1,6 @@
+{
+  "name": "GORDIX Studio 2.0",
+  "description": "Full-screen CNC, laser, and pen-plotting control studio for GORDIX with SVG path diagnostics, automatic feeds and speeds calculation capped to machine limits, Beginner and Advanced modes, and real-time toolpath simulation.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

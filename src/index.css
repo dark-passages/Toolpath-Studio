@@ -1,0 +1,269 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-sans: "Manrope", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+:root {
+  color-scheme: dark;
+  --bg-canvas: #0f1115;
+  --bg-panel: #161920;
+  --bg-elevated: #1c2029;
+  --border-hairline: #262b36;
+  --border-strong: #343b49;
+  --accent-amber: #f59e0b;
+  --accent-amber-hover: #fbbf24;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  font-family: var(--font-sans);
+  background-color: var(--bg-canvas);
+  color: #f1f5f9;
+}
+
+/* Crisp technical scrollbars */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #2f3645 transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  background-color: #2f3645;
+  border-radius: 9999px;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background-color: #424c61;
+}
+
+/* Clean custom range sliders */
+input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+input[type="range"]::-webkit-slider-runnable-track {
+  background: #262b36;
+  height: 4px;
+  border-radius: 9999px;
+}
+
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  margin-top: -5px;
+  background-color: #f59e0b;
+  height: 14px;
+  width: 14px;
+  border-radius: 9999px;
+  border: 2px solid #0f1115;
+  transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+input[type="range"]::-webkit-slider-thumb:hover {
+  transform: scale(1.15);
+}
+
+input[type="range"]::-moz-range-track {
+  background: #262b36;
+  height: 4px;
+  border-radius: 9999px;
+}
+
+input[type="range"]::-moz-range-thumb {
+  background-color: #f59e0b;
+  height: 14px;
+  width: 14px;
+  border-radius: 9999px;
+  border: 2px solid #0f1115;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Light mode theme overrides */
+html.light {
+  color-scheme: light;
+  --bg-canvas: #f1f5f9;
+  --bg-panel: #ffffff;
+  --bg-elevated: #e2e8f0;
+  --border-hairline: #e2e8f0;
+  --border-strong: #cbd5e1;
+}
+
+html.light,
+html.light body,
+html.light #root {
+  background-color: #f1f5f9;
+  color: #0f172a;
+}
+
+html.light * {
+  scrollbar-color: #cbd5e1 transparent;
+}
+
+html.light *::-webkit-scrollbar-thumb {
+  background-color: #cbd5e1;
+}
+
+html.light *::-webkit-scrollbar-thumb:hover {
+  background-color: #94a3b8;
+}
+
+html.light input[type="range"]::-webkit-slider-runnable-track {
+  background: #cbd5e1;
+}
+
+html.light input[type="range"]::-moz-range-track {
+  background: #cbd5e1;
+}
+
+html.light input[type="range"]::-webkit-slider-thumb {
+  border-color: #ffffff;
+}
+
+html.light input[type="range"]::-moz-range-thumb {
+  border-color: #ffffff;
+}
+
+html.light .bg-\[\#0d0f13\],
+html.light .bg-\[\#0f1115\] {
+  background-color: #f1f5f9;
+}
+
+html.light .bg-\[\#14171d\],
+html.light .bg-\[\#161920\] {
+  background-color: #ffffff;
+}
+
+html.light [class*="bg-[#161920]/"] {
+  background-color: rgba(255, 255, 255, 0.92);
+}
+
+html.light .bg-\[\#1b2029\],
+html.light .bg-\[\#1c2029\],
+html.light .bg-\[\#1f2430\] {
+  background-color: #e2e8f0;
+}
+
+html.light .bg-\[\#1c1416\] {
+  background-color: #fef2f2;
+}
+
+html.light .bg-\[\#262b36\] {
+  background-color: #cbd5e1;
+}
+
+html.light .hover\:bg-\[\#1a1e27\]:hover,
+html.light .hover\:bg-\[\#1b2029\]:hover,
+html.light .hover\:bg-\[\#1c2029\]:hover,
+html.light .hover\:bg-\[\#1f2430\]:hover,
+html.light .hover\:bg-\[\#212632\]:hover {
+  background-color: #e2e8f0;
+}
+
+html.light .disabled\:hover\:bg-\[\#1b2029\]:hover:disabled {
+  background-color: #e2e8f0;
+}
+
+html.light .hover\:bg-\[\#222733\]:hover,
+html.light .hover\:bg-\[\#262c38\]:hover,
+html.light .hover\:bg-\[\#2a3140\]:hover {
+  background-color: #cbd5e1;
+}
+
+html.light .border-\[\#262b36\] {
+  border-color: #e2e8f0;
+}
+
+html.light .border-\[\#2a3140\],
+html.light .border-\[\#323846\],
+html.light .border-\[\#343b49\] {
+  border-color: #cbd5e1;
+}
+
+html.light .hover\:border-\[\#343b49\]:hover {
+  border-color: #94a3b8;
+}
+
+html.light .divide-\[\#20242e\] > :not(:last-child),
+html.light .divide-\[\#222733\] > :not(:last-child) {
+  border-color: #e2e8f0;
+}
+
+html.light .text-slate-100 {
+  color: #0f172a;
+}
+
+html.light .text-slate-200 {
+  color: #1e293b;
+}
+
+html.light .text-slate-300 {
+  color: #334155;
+}
+
+html.light .text-slate-400 {
+  color: #475569;
+}
+
+html.light .text-slate-500,
+html.light .text-slate-600 {
+  color: #64748b;
+}
+
+html.light .hover\:text-slate-100:hover,
+html.light .hover\:text-slate-200:hover,
+html.light .hover\:text-white:hover {
+  color: #0f172a;
+}
+
+html.light .hover\:text-slate-300:hover {
+  color: #1e293b;
+}
+
+html.light .text-amber-400 {
+  color: #b45309;
+}
+
+html.light .text-amber-300 {
+  color: #92400e;
+}
+
+html.light .hover\:text-amber-300:hover {
+  color: #92400e;
+}
+
+html.light .text-emerald-400 {
+  color: #047857;
+}
+
+html.light .text-red-400 {
+  color: #b91c1c;
+}
+
+html.light .hover\:text-red-300:hover,
+html.light .hover\:text-red-400:hover {
+  color: #991b1b;
+}
+

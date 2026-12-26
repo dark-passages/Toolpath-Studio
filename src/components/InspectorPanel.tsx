@@ -1,0 +1,1792 @@
+import { useState } from 'react';
+import {
+  AlignCenter,
+  Calculator,
+  Check,
+  Contrast,
+  Copy,
+  Flame,
+  Gauge,
+  Grid3x3,
+  Image as ImageIcon,
+  MousePointerClick,
+  PenTool,
+  RotateCcw,
+  Sliders,
+  Square,
+  Trash2,
+} from 'lucide-react';
+import type {
+  CutSide,
+  FeedsCalculationResult,
+  GeneratedGCodeResult,
+  LaserEngraveStyle,
+  LaserTask,
+  MachineProfile,
+  MaterialPreset,
+  ParsedSvgPath,
+  ToolBit,
+  ToolpathSettings,
+} from '../types/cnc';
+import { getDitherOptionsForOp, type ImageLayerState } from '../utils/imageDither';
+import { NumericInput } from './NumericInput';
+import {
+  calculateLaserSettings,
+  formatLaserAirAssistLabel,
+  getColorLaserPowerPct,
+  getColorPenS,
+  LASER_COLOR_SWATCH_LEGEND,
+  LASER_ENGRAVE_STYLES,
+} from '../utils/laserCalculator';
+import { EndmillBitIcon } from './EndmillBitIcon';
+import {
+  elementDisplayToInternalOffset,
+  elementInternalToDisplayOffset,
+  getElementDisplayOffsetBounds,
+  getMachineOrigin,
+  getOriginLabel,
+  isCornerOrigin,
+} from '../utils/bedOrigin';
+
+export type PathOverridePatch = Partial<
+  Pick<
+    ParsedSvgPath,
+    | 'overrideCutSide'
+    | 'overrideTotalDepthMm'
+    | 'overrideDepthPerPassMm'
+    | 'overrideFeedRateMmMin'
+    | 'overrideEnableTabs'
+    | 'overrideTabCount'
+    | 'overrideTabWidthMm'
+    | 'overrideTabHeightMm'
+    | 'overrideRampEntry'
+    | 'overrideLaserTask'
+    | 'overrideLaserEngraveStyle'
+    | 'overrideLaserPowerPct'
+    | 'overrideLaserPasses'
+    | 'overrideLaserColorPowerMap'
+    | 'overrideHatchFill'
+    | 'overrideHatchSpacingMm'
+    | 'overrideHatchAngleDeg'
+    | 'overrideHatchLaserPowerPct'
+    | 'overrideHatchPenS'
+    | 'overrideDrawOutline'
+    | 'overrideDrawGrayscale'
+    | 'overrideDrawGrayscaleMinS'
+    | 'overrideDrawGrayscaleMaxS'
+  >
+>;
+
+interface InspectorPanelProps {
+  activeSubTab?: 'setup' | 'gcode';
+  onSubTabChange?: (tab: 'setup' | 'gcode') => void;
+  settings: ToolpathSettings;
+  activeMaterial?: MaterialPreset;
+  activeTool?: ToolBit;
+  feedsCalc?: FeedsCalculationResult;
+  selectedPaths: ParsedSvgPath[];
+  onUpdateSelectedPaths: (patch: PathOverridePatch) => void;
+  onClearSelection: () => void;
+  machine: MachineProfile;
+  toolpath: GeneratedGCodeResult;
+  imageLayer?: ImageLayerState | null;
+  isImageSelected?: boolean;
+  imageSizeMm?: { widthMm: number; heightMm: number } | null;
+  onUpdateImageLayer?: (patch: Partial<ImageLayerState>) => void;
+  onRemoveImageLayer?: () => void;
+  onCenterImageOnVector?: () => void;
+  onUpdateSettings?: (patch: Partial<ToolpathSettings>) => void;
+}
+
+function getSharedValue<T>(items: ParsedSvgPath[], getter: (p: ParsedSvgPath) => T): T | 'mixed' | undefined {
+  if (items.length === 0) return undefined;
+  const first = getter(items[0]);
+  for (let i = 1; i < items.length; i++) {
+    if (getter(items[i]) !== first) return 'mixed';
+  }
+  return first;
+}
+
+export function InspectorPanel({
+  activeSubTab,
+  onSubTabChange,
+  settings,
+  activeMaterial,
+  activeTool,
+  feedsCalc,
+  selectedPaths,
+  onUpdateSelectedPaths,
+  onClearSelection,
+  machine,
+  toolpath,
+  imageLayer = null,
+  isImageSelected = false,
+  imageSizeMm = null,
+  onUpdateImageLayer,
+  onRemoveImageLayer,
+  onCenterImageOnVector,
+  onUpdateSettings,
+}: InspectorPanelProps) {
+  const [internalSubTab, setInternalSubTab] = useState<'setup' | 'gcode'>('setup');
+  const subTab = activeSubTab ?? internalSubTab;
+  const setSubTab = onSubTabChange ?? setInternalSubTab;
+  const [copied, setCopied] = useState(false);
+
+  const handleCopyGCode = async () => {
+    try {
+      await navigator.clipboard.writeText(toolpath.gcode);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    } catch {
+      // ignore clipboard restriction
+    }
+  };
+
+  // Shared override values across current multi-selection
+  const selCutSide = getSharedValue(selectedPaths, (p) => p.overrideCutSide);
+  const selDepth = getSharedValue(selectedPaths, (p) => p.overrideTotalDepthMm);
+  const selStepdown = getSharedValue(selectedPaths, (p) => p.overrideDepthPerPassMm);
+  const selFeed = getSharedValue(selectedPaths, (p) => p.overrideFeedRateMmMin);
+  const selTabs = getSharedValue(selectedPaths, (p) => p.overrideEnableTabs);
+  const selTabCount = getSharedValue(selectedPaths, (p) => p.overrideTabCount);
+  const selTabWidth = getSharedValue(selectedPaths, (p) => p.overrideTabWidthMm);
+  const selTabHeight = getSharedValue(selectedPaths, (p) => p.overrideTabHeightMm);
+  const selRampEntry = getSharedValue(selectedPaths, (p) => p.overrideRampEntry);
+  const selLaserTask = getSharedValue(selectedPaths, (p) => p.overrideLaserTask);
+  const selLaserStyle = getSharedValue(selectedPaths, (p) => p.overrideLaserEngraveStyle);
+  const selLaserPower = getSharedValue(selectedPaths, (p) => p.overrideLaserPowerPct);
+  const selLaserPasses = getSharedValue(selectedPaths, (p) => p.overrideLaserPasses);
+  const selLaserColorMap = getSharedValue(selectedPaths, (p) => p.overrideLaserColorPowerMap);
+  const selHatch = getSharedValue(selectedPaths, (p) => p.overrideHatchFill);
+  const selHatchSpacing = getSharedValue(selectedPaths, (p) => p.overrideHatchSpacingMm);
+  const selHatchAngle = getSharedValue(selectedPaths, (p) => p.overrideHatchAngleDeg);
+  const selHatchLaserPower = getSharedValue(selectedPaths, (p) => p.overrideHatchLaserPowerPct);
+  const selHatchPenS = getSharedValue(selectedPaths, (p) => p.overrideHatchPenS);
+  const selDrawOutline = getSharedValue(selectedPaths, (p) => p.overrideDrawOutline);
+  const selGrayscale = getSharedValue(selectedPaths, (p) => p.overrideDrawGrayscale);
+  const selGrayMinS = getSharedValue(selectedPaths, (p) => p.overrideDrawGrayscaleMinS);
+  const selGrayMaxS = getSharedValue(selectedPaths, (p) => p.overrideDrawGrayscaleMaxS);
+
+  const effectiveCutSide: CutSide | 'mixed' =
+    selCutSide === 'mixed'
+      ? 'mixed'
+      : selCutSide ?? settings.cutSide;
+  const defaultTabsEnabled = selectedPaths.some(
+    (p) =>
+      p.isClosed &&
+      (p.overrideCutSide ?? settings.cutSide) === 'outside' &&
+      settings.enableTabs
+  );
+  const effectiveTabsEnabled =
+    selTabs === true || (selTabs === undefined && defaultTabsEnabled);
+  const effectiveRampEnabled =
+    selRampEntry === true || (selRampEntry === undefined && settings.rampEntry);
+  const effectiveLaserColorMap =
+    selLaserColorMap === true ||
+    (selLaserColorMap === undefined && settings.laserColorPowerMap);
+  const effectiveLaserTask: LaserTask =
+    selLaserTask === 'mixed'
+      ? settings.laserTask
+      : selLaserTask ?? settings.laserTask;
+  const effectiveLaserStyle: LaserEngraveStyle =
+    selLaserStyle === 'mixed'
+      ? settings.laserEngraveStyle
+      : selLaserStyle ?? settings.laserEngraveStyle;
+  const activeLaserPower =
+    typeof selLaserPower === 'number' ? selLaserPower : settings.laserPowerPct;
+  const activeLaserRec =
+    settings.operation === 'laser' && activeMaterial
+      ? calculateLaserSettings({
+          material: activeMaterial,
+          task: effectiveLaserTask,
+          engraveStyle: effectiveLaserStyle,
+          thicknessMm: settings.stockThicknessMm,
+          powerPct: activeLaserPower,
+          machine,
+        })
+      : null;
+  const effectiveHatchEnabled =
+    selHatch === true || (selHatch === undefined && settings.hatchFill);
+  const defaultOutline = settings.drawOutline ?? true;
+  const effectiveOutlineEnabled =
+    selDrawOutline === true || (selDrawOutline === undefined && defaultOutline);
+  const activeHatchLaserPower =
+    typeof selHatchLaserPower === 'number'
+      ? selHatchLaserPower
+      : settings.hatchLaserPowerPct ?? activeLaserPower;
+  const effectiveGrayscaleEnabled =
+    selGrayscale === true || (selGrayscale === undefined && settings.drawGrayscale);
+  const activeGrayMinS =
+    typeof selGrayMinS === 'number' ? selGrayMinS : settings.drawGrayscaleMinS;
+  const activeGrayMaxS =
+    typeof selGrayMaxS === 'number' ? selGrayMaxS : settings.drawGrayscaleMaxS;
+  const activePenS =
+    effectiveGrayscaleEnabled && selectedPaths.length > 0
+      ? getColorPenS(activeGrayMinS, activeGrayMaxS, selectedPaths[0].strokeColor)
+      : 255;
+  const activeHatchPenS =
+    typeof selHatchPenS === 'number'
+      ? selHatchPenS
+      : settings.hatchPenS ?? activePenS;
+
+  const modeToggleBtnClass = (isOverride: boolean, isEffective: boolean) => {
+    if (isOverride || isEffective) return 'bg-amber-500 text-slate-950 font-semibold';
+    return 'text-slate-400 hover:text-slate-200 border border-transparent';
+  };
+
+  const isVBit = activeTool?.kind === 'vbit';
+  const vBitAngleDeg = activeTool?.angleDeg ?? 60;
+  const anySelectedClosed = selectedPaths.some((p) => p.isClosed);
+  const canSelectedUseTabs = selectedPaths.some((p) => {
+    const s = p.overrideCutSide ?? settings.cutSide;
+    return !p.isClosed || (s !== 'pocket' && s !== 'center');
+  });
+
+  return (
+    <aside className="w-[316px] shrink-0 bg-[#161920] border-l border-[#262b36] flex flex-col min-h-0 overflow-hidden">
+      {/* Sub-navigation: Job Setup (Selected Path) vs G-Code */}
+      <div className="px-3.5 py-2.5 border-b border-[#262b36] flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-1 bg-[#0f1115] border border-[#262b36] rounded-md p-0.5 flex-1">
+          <button
+            type="button"
+            onClick={() => setSubTab('setup')}
+            className={`flex-1 py-1 text-xs font-medium rounded transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap ${
+              subTab === 'setup'
+                ? 'bg-[#262b36] text-slate-100'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <Sliders className="w-3.5 h-3.5" />
+            Path Setup
+          </button>
+          <button
+            type="button"
+            onClick={() => setSubTab('gcode')}
+            className={`flex-1 py-1 text-xs font-medium rounded transition-colors whitespace-nowrap ${
+              subTab === 'gcode'
+                ? 'bg-[#262b36] text-slate-100'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            G-Code ({toolpath.lines.length})
+          </button>
+        </div>
+      </div>
+
+      {subTab === 'gcode' ? (
+        <div className="flex-1 min-h-0 flex flex-col">
+          <div className="px-4 py-2.5 border-b border-[#262b36] flex items-center justify-between text-xs shrink-0">
+            <span className="text-slate-400 font-mono tabular-nums">
+              {Math.ceil(toolpath.totalDurationSec / 60)} min · {(toolpath.totalCutDistanceMm / 1000).toFixed(2)} m
+            </span>
+            <button
+              type="button"
+              onClick={handleCopyGCode}
+              className="flex items-center gap-1 text-amber-400 hover:text-amber-300 font-medium"
+            >
+              {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+              {copied ? 'Copied' : 'Copy'}
+            </button>
+          </div>
+          <pre className="flex-1 min-h-0 overflow-auto p-3 text-[11px] leading-relaxed font-mono text-slate-300 bg-[#0d0f13]">
+            {toolpath.lines.slice(0, 600).map((line, i) => (
+              <div
+                key={i}
+                className={
+                  line.startsWith(';') || line.startsWith('(')
+                    ? 'text-slate-500'
+                    : line.startsWith('G0')
+                    ? 'text-sky-400/80'
+                    : line.startsWith('M')
+                    ? 'text-amber-400'
+                    : 'text-slate-200'
+                }
+              >
+                <span className="inline-block w-8 text-slate-600 select-none text-right pr-2 tabular-nums">
+                  {i + 1}
+                </span>
+                {line}
+              </div>
+            ))}
+            {toolpath.lines.length > 600 && (
+              <div className="pt-2 text-slate-500 italic">
+                … {toolpath.lines.length - 600} more lines included in exported file.
+              </div>
+            )}
+          </pre>
+        </div>
+      ) : (
+        <div className="flex-1 min-h-0 overflow-y-auto p-2.5 space-y-3">
+          {selectedPaths.length > 0 ? (
+            <>
+            <section className="rounded-lg bg-[#0f1115] border border-[#343b49] overflow-hidden">
+              <div className="px-3 py-2 bg-[#1c2029] border-b border-[#262b36] flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <h3 className="text-xs font-semibold text-amber-400 flex items-center gap-1.5 min-w-0">
+                    {settings.operation === 'laser' ? (
+                      <Flame className="w-3.5 h-3.5 shrink-0" />
+                    ) : settings.operation === 'draw' ? (
+                      <PenTool className="w-3.5 h-3.5 shrink-0" />
+                    ) : (
+                      <EndmillBitIcon className="w-3.5 h-3.5 shrink-0" />
+                    )}
+                    <span className="truncate">
+                      {selectedPaths.length === 1
+                        ? selectedPaths[0].label
+                        : `${selectedPaths.length} paths selected`}
+                    </span>
+                  </h3>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={onClearSelection}
+                    className="px-2 py-0.5 text-[11px] text-slate-200 hover:text-white rounded border border-[#323846] bg-[#161920] hover:bg-[#1f2430] transition-colors"
+                  >
+                    Done
+                  </button>
+                </div>
+              </div>
+
+              {selectedPaths.length === 1 && (
+                <div
+                  className={`px-3 py-2 grid grid-cols-2 gap-x-3 gap-y-1 text-[10px] font-mono tabular-nums text-slate-400 ${
+                    settings.operation !== 'draw' ? 'border-b border-[#262b36]' : ''
+                  }`}
+                >
+                  <div>Type: <span className="text-slate-200">{selectedPaths[0].isClosed ? 'Closed' : 'Open'}</span></div>
+                  <div>Len: <span className="text-slate-200">{selectedPaths[0].lengthMm.toFixed(1)} mm</span></div>
+                  <div>W: <span className="text-slate-200">{selectedPaths[0].bounds.width.toFixed(1)} mm</span></div>
+                  <div>H: <span className="text-slate-200">{selectedPaths[0].bounds.height.toFixed(1)} mm</span></div>
+                </div>
+              )}
+
+              {settings.operation !== 'draw' && (
+              <div className="p-3 space-y-3">
+              {settings.operation === 'route' && (
+                <div className="space-y-2.5">
+                  {anySelectedClosed ? (
+                    <div>
+                      <span className="block text-[10px] text-slate-400 mb-1">
+                        Cut side{' '}
+                        {selCutSide === 'mixed' ? (
+                          <span className="text-amber-400">(mixed)</span>
+                        ) : selCutSide === undefined ? (
+                          <span className="text-slate-500">(default)</span>
+                        ) : null}
+                      </span>
+                      <div
+                        className={`grid gap-1 bg-[#161920] border border-[#323846] rounded-md p-0.5 ${
+                          isVBit ? 'grid-cols-5' : 'grid-cols-4'
+                        }`}
+                      >
+                        {(
+                          (isVBit
+                            ? ['outside', 'inside', 'on', 'pocket', 'center']
+                            : ['outside', 'inside', 'on', 'pocket']) as CutSide[]
+                        ).map((side) => (
+                          <button
+                            key={side}
+                            type="button"
+                            onClick={() =>
+                              onUpdateSelectedPaths({
+                                overrideCutSide: side,
+                                ...(side === 'pocket' || side === 'center'
+                                  ? { overrideEnableTabs: undefined }
+                                  : {}),
+                              })
+                            }
+                            className={`py-1 text-[10px] rounded capitalize transition-colors ${modeToggleBtnClass(
+                              selCutSide === side,
+                              selCutSide === undefined && effectiveCutSide === side
+                            )}`}
+                          >
+                            {side}
+                          </button>
+                        ))}
+                      </div>
+                      {isVBit && effectiveCutSide === 'center' && (
+                        <p className="text-[10px] text-slate-400 mt-1 leading-snug">
+                          {vBitAngleDeg}° V-bit centerline carving: depth adapts to the distance between lines (capped by Depth mm).
+                        </p>
+                      )}
+                    </div>
+                  ) : (
+                    <p className="text-[10px] text-slate-400">
+                      Open paths cut directly along the line (on-path).
+                    </p>
+                  )}
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="block text-[10px] text-slate-400 mb-1">
+                        Depth mm {selDepth === 'mixed' ? '(mixed)' : ''}
+                      </label>
+                      <NumericInput
+                        min={0.1}
+                        max={machine.maxZTravel}
+                        decimals={2}
+                        placeholder={selDepth === 'mixed' ? 'Mixed' : undefined}
+                        value={selDepth === 'mixed' ? undefined : (selDepth ?? settings.totalDepthMm)}
+                        onCommit={(val) => onUpdateSelectedPaths({ overrideTotalDepthMm: val })}
+                        className="w-full bg-[#161920] border border-[#323846] placeholder:text-slate-400 focus:border-amber-500 focus:outline-none rounded px-2 py-1 text-xs font-mono tabular-nums text-slate-100"
+                      />
+                    </div>
+                    <div>
+                      <div className="flex items-center justify-between gap-1 mb-1">
+                        <label className="block text-[10px] text-slate-400">
+                          Max pass mm {selStepdown === 'mixed' ? '(mixed)' : ''}
+                        </label>
+                        {(() => {
+                          const recStep = feedsCalc?.recommendedStepdownMm;
+                          if (!recStep || recStep <= 0) return null;
+                          const curStep = selStepdown === 'mixed' ? undefined : (selStepdown ?? settings.depthPerPassMm);
+                          if (curStep !== undefined && Math.abs(curStep - recStep) < 0.005) return null;
+                          return (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onUpdateSelectedPaths({
+                                  overrideDepthPerPassMm:
+                                    Math.abs(recStep - settings.depthPerPassMm) < 0.005 ? undefined : recStep,
+                                })
+                              }
+                              title={`Reset to recommended ${recStep.toFixed(2)} mm`}
+                              aria-label={`Reset max pass depth to recommended ${recStep.toFixed(2)} mm`}
+                              className="text-slate-400 hover:text-amber-400 transition-colors shrink-0"
+                            >
+                              <RotateCcw className="w-3 h-3" />
+                            </button>
+                          );
+                        })()}
+                      </div>
+                      <NumericInput
+                        min={0.1}
+                        max={15}
+                        decimals={2}
+                        placeholder={selStepdown === 'mixed' ? 'Mixed' : undefined}
+                        value={selStepdown === 'mixed' ? undefined : (selStepdown ?? settings.depthPerPassMm)}
+                        onCommit={(val) => onUpdateSelectedPaths({ overrideDepthPerPassMm: val })}
+                        className="w-full bg-[#161920] border border-[#323846] placeholder:text-slate-400 focus:border-amber-500 focus:outline-none rounded px-2 py-1 text-xs font-mono tabular-nums text-slate-100"
+                      />
+                    </div>
+                  </div>
+                  {selDepth !== 'mixed' && selStepdown !== 'mixed' && (() => {
+                    const effDepth = Math.min(Math.max(selDepth ?? settings.totalDepthMm, 0.1), machine.maxZTravel);
+                    const effMaxStep = Math.min(Math.max(selStepdown ?? settings.depthPerPassMm, 0.1), effDepth);
+                    const passes = Math.max(1, Math.ceil(effDepth / effMaxStep - 1e-9));
+                    const perPass = effDepth / passes;
+                    return (
+                      <p className="text-[10px] text-slate-400 font-mono tabular-nums -mt-1">
+                        {passes} {passes === 1 ? 'pass' : 'passes'} × {perPass.toFixed(2)} mm
+                      </p>
+                    );
+                  })()}
+
+                  {canSelectedUseTabs && (
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <label className="text-[11px] text-slate-300">
+                          Holding tabs{' '}
+                          {selTabs === 'mixed' ? (
+                            <span className="text-amber-400">(mixed)</span>
+                          ) : selTabs === undefined ? (
+                            <span className="text-slate-500">(default)</span>
+                          ) : null}
+                        </label>
+                        <div className="flex items-center gap-1 bg-[#161920] border border-[#323846] rounded p-0.5 text-[10px]">
+                          <button
+                            type="button"
+                            onClick={() => onUpdateSelectedPaths({ overrideEnableTabs: true })}
+                            className={`px-2 py-0.5 rounded transition-colors ${modeToggleBtnClass(
+                              selTabs === true,
+                              selTabs === undefined && effectiveTabsEnabled
+                            )}`}
+                          >
+                            On
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onUpdateSelectedPaths({ overrideEnableTabs: false })}
+                            className={`px-2 py-0.5 rounded transition-colors ${modeToggleBtnClass(
+                              selTabs === false,
+                              selTabs === undefined && !effectiveTabsEnabled
+                            )}`}
+                          >
+                            Off
+                          </button>
+                        </div>
+                      </div>
+                      {effectiveTabsEnabled && (
+                        <div className="grid grid-cols-3 gap-1.5">
+                          <div>
+                            <label className="block text-[10px] text-slate-500 mb-0.5">
+                              Count {selTabCount === 'mixed' ? '*' : ''}
+                            </label>
+                            <NumericInput
+                              min={1}
+                              max={12}
+                              integer
+                              placeholder={selTabCount === 'mixed' ? 'Mix' : undefined}
+                              value={selTabCount === 'mixed' ? undefined : (selTabCount ?? settings.tabCount)}
+                              onCommit={(val) => onUpdateSelectedPaths({ overrideTabCount: val })}
+                              className="w-full bg-[#161920] border border-[#323846] placeholder:text-slate-400 focus:border-amber-500 focus:outline-none rounded px-1.5 py-1 text-[11px] font-mono tabular-nums text-slate-100"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] text-slate-500 mb-0.5">
+                              Width {selTabWidth === 'mixed' ? '*' : ''}
+                            </label>
+                            <NumericInput
+                              min={2}
+                              max={20}
+                              decimals={1}
+                              placeholder={selTabWidth === 'mixed' ? 'Mix' : undefined}
+                              value={selTabWidth === 'mixed' ? undefined : (selTabWidth ?? settings.tabWidthMm)}
+                              onCommit={(val) => onUpdateSelectedPaths({ overrideTabWidthMm: val })}
+                              className="w-full bg-[#161920] border border-[#323846] placeholder:text-slate-400 focus:border-amber-500 focus:outline-none rounded px-1.5 py-1 text-[11px] font-mono tabular-nums text-slate-100"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] text-slate-500 mb-0.5">
+                              Height {selTabHeight === 'mixed' ? '*' : ''}
+                            </label>
+                            <NumericInput
+                              min={0.5}
+                              max={6}
+                              decimals={1}
+                              placeholder={selTabHeight === 'mixed' ? 'Mix' : undefined}
+                              value={selTabHeight === 'mixed' ? undefined : (selTabHeight ?? settings.tabHeightMm)}
+                              onCommit={(val) => onUpdateSelectedPaths({ overrideTabHeightMm: val })}
+                              className="w-full bg-[#161920] border border-[#323846] placeholder:text-slate-400 focus:border-amber-500 focus:outline-none rounded px-1.5 py-1 text-[11px] font-mono tabular-nums text-slate-100"
+                            />
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="text-[11px] text-slate-300">
+                      Sloped ramp entry{' '}
+                      {selRampEntry === 'mixed' ? (
+                        <span className="text-amber-400">(mixed)</span>
+                      ) : selRampEntry === undefined ? (
+                        <span className="text-slate-500">(default)</span>
+                      ) : null}
+                    </label>
+                    <div className="flex items-center gap-1 bg-[#161920] border border-[#323846] rounded p-0.5 text-[10px]">
+                      <button
+                        type="button"
+                        onClick={() => onUpdateSelectedPaths({ overrideRampEntry: true })}
+                        className={`px-2 py-0.5 rounded transition-colors ${modeToggleBtnClass(
+                          selRampEntry === true,
+                          selRampEntry === undefined && effectiveRampEnabled
+                        )}`}
+                      >
+                        On
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onUpdateSelectedPaths({ overrideRampEntry: false })}
+                        className={`px-2 py-0.5 rounded transition-colors ${modeToggleBtnClass(
+                          selRampEntry === false,
+                          selRampEntry === undefined && !effectiveRampEnabled
+                        )}`}
+                      >
+                        Off
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {settings.operation === 'laser' && (() => {
+                const canCut = !activeMaterial?.isLaserUnsafe && (activeMaterial?.laserCutPowerPct ?? 0) > 0;
+                const applyLaserModeCalc = (nextTask: LaserTask, nextStyle: LaserEngraveStyle) => {
+                  const patch: PathOverridePatch = {
+                    overrideLaserTask: nextTask === settings.laserTask ? undefined : nextTask,
+                    overrideLaserEngraveStyle:
+                      nextTask === 'engrave'
+                        ? nextStyle === settings.laserEngraveStyle
+                          ? undefined
+                          : nextStyle
+                        : undefined,
+                  };
+                  if (activeMaterial) {
+                    const res = calculateLaserSettings({
+                      material: activeMaterial,
+                      task: nextTask,
+                      engraveStyle: nextStyle,
+                      thicknessMm: settings.stockThicknessMm,
+                      machine,
+                    });
+                    if (!res.isUnsupported) {
+                      patch.overrideLaserPowerPct =
+                        Math.round(res.recommendedPowerPct) === Math.round(settings.laserPowerPct)
+                          ? undefined
+                          : res.recommendedPowerPct;
+                      patch.overrideFeedRateMmMin =
+                        Math.round(res.feedRateMmMin) === Math.round(settings.feedRateMmMin)
+                          ? undefined
+                          : Math.min(machine.maxFeedXY, res.feedRateMmMin);
+                      patch.overrideLaserPasses =
+                        res.passes === settings.laserPasses ? undefined : res.passes;
+                    }
+                  }
+                  onUpdateSelectedPaths(patch);
+                };
+
+                return (
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-medium text-slate-300">
+                      Laser Mode{' '}
+                      {selLaserTask === 'mixed' ? (
+                        <span className="text-amber-400 font-normal">(mixed)</span>
+                      ) : selLaserTask === undefined ? (
+                        <span className="text-slate-500 font-normal">(default)</span>
+                      ) : null}
+                    </span>
+                    {activeMaterial && activeLaserRec && !activeLaserRec.isUnsupported && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onUpdateSelectedPaths({
+                            overrideLaserPowerPct:
+                              Math.round(activeLaserRec.recommendedPowerPct) === Math.round(settings.laserPowerPct)
+                                ? undefined
+                                : activeLaserRec.recommendedPowerPct,
+                            overrideFeedRateMmMin:
+                              Math.round(activeLaserRec.feedRateMmMin) === Math.round(settings.feedRateMmMin)
+                                ? undefined
+                                : Math.min(machine.maxFeedXY, activeLaserRec.feedRateMmMin),
+                            overrideLaserPasses:
+                              activeLaserRec.passes === settings.laserPasses
+                                ? undefined
+                                : activeLaserRec.passes,
+                          });
+                        }}
+                        title={
+                          effectiveLaserTask === 'engrave'
+                            ? `Calculate ${effectiveLaserStyle} engraving settings for ${activeMaterial.name}`
+                            : `Calculate cut-through settings for ${settings.stockThicknessMm} mm ${activeMaterial.name}`
+                        }
+                        className="px-2 py-0.5 rounded border border-[#323846] bg-[#161920] hover:bg-[#1f2430] text-[10px] font-medium text-amber-400 flex items-center gap-1 transition-colors whitespace-nowrap"
+                      >
+                        <Calculator className="w-3 h-3" />
+                        {effectiveLaserTask === 'engrave' ? 'Calc engrave' : 'Calc cut'}
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-1 bg-[#161920] border border-[#323846] rounded-md p-0.5 text-[11px]">
+                    <button
+                      type="button"
+                      onClick={() => applyLaserModeCalc('engrave', effectiveLaserStyle)}
+                      className={`py-1 rounded font-medium transition-colors ${modeToggleBtnClass(
+                        selLaserTask === 'engrave',
+                        selLaserTask === undefined && effectiveLaserTask === 'engrave'
+                      )}`}
+                    >
+                      Engrave
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!canCut}
+                      onClick={() => applyLaserModeCalc('cut', effectiveLaserStyle)}
+                      title={
+                        canCut
+                          ? `Switch selected path to cut through (${settings.stockThicknessMm} mm)`
+                          : `${activeMaterial?.name || 'Material'} is not suitable for diode cutting`
+                      }
+                      className={`py-1 rounded font-medium transition-colors ${
+                        !canCut
+                          ? 'text-slate-600 cursor-not-allowed'
+                          : modeToggleBtnClass(
+                              selLaserTask === 'cut',
+                              selLaserTask === undefined && effectiveLaserTask === 'cut'
+                            )
+                      }`}
+                    >
+                      Cut Through
+                    </button>
+                  </div>
+
+                  {effectiveLaserTask === 'engrave' && (
+                    <div>
+                      <span className="block text-[10px] text-slate-400 mb-1">
+                        Finish{' '}
+                        {selLaserStyle === 'mixed' ? (
+                          <span className="text-amber-400">(mixed)</span>
+                        ) : selLaserStyle === undefined ? (
+                          <span className="text-slate-500">(default)</span>
+                        ) : null}
+                      </span>
+                      <div className="grid grid-cols-3 gap-1 bg-[#161920] border border-[#323846] rounded p-0.5 text-[10px]">
+                        {LASER_ENGRAVE_STYLES.map((style) => (
+                          <button
+                            key={style.id}
+                            type="button"
+                            title={style.description}
+                            onClick={() => applyLaserModeCalc('engrave', style.id)}
+                            className={`py-1 rounded font-medium transition-colors ${modeToggleBtnClass(
+                              selLaserStyle === style.id,
+                              selLaserStyle === undefined && effectiveLaserStyle === style.id
+                            )}`}
+                          >
+                            {style.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {activeLaserRec?.isUnsupported ? (
+                    <p className="text-[10px] text-amber-400 bg-amber-500/10 border border-amber-500/30 rounded px-2 py-1.5 leading-snug">
+                      {activeLaserRec.note}
+                    </p>
+                  ) : activeLaserRec ? (
+                    <p className="text-[10px] text-slate-400 leading-snug">
+                      {formatLaserAirAssistLabel(activeLaserRec.recommendedAirAssist)} · {activeLaserRec.energyPerMmJ} J/mm
+                      {effectiveLaserTask === 'cut' ? ` · ${settings.stockThicknessMm} mm sheet` : ' · surface mark'}
+                    </p>
+                  ) : null}
+
+                  <div>
+                    <div className="flex items-center justify-between gap-1 text-[11px] mb-0.5">
+                      <span className="text-slate-400">
+                        Power {selLaserPower === 'mixed' ? '(mixed)' : selLaserPower === undefined ? '(default)' : ''}
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-mono text-amber-400 tabular-nums">
+                          {selLaserPower === 'mixed'
+                            ? 'Mixed'
+                            : `${activeLaserPower}% (${((activeLaserPower / 100) * machine.laserMaxPowerW).toFixed(1)} W)`}
+                        </span>
+                        {activeLaserRec &&
+                          !activeLaserRec.isUnsupported &&
+                          (selLaserPower === 'mixed' ||
+                            Math.round(activeLaserPower) !== Math.round(activeLaserRec.recommendedPowerPct)) && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onUpdateSelectedPaths({
+                                  overrideLaserPowerPct:
+                                    Math.round(activeLaserRec.recommendedPowerPct) === Math.round(settings.laserPowerPct)
+                                      ? undefined
+                                      : activeLaserRec.recommendedPowerPct,
+                                })
+                              }
+                              title={`Reset power to recommended ${activeLaserRec.recommendedPowerPct}%`}
+                              aria-label={`Reset power to recommended ${activeLaserRec.recommendedPowerPct}%`}
+                              className="text-slate-400 hover:text-amber-400 transition-colors shrink-0"
+                            >
+                              <RotateCcw className="w-3 h-3" />
+                            </button>
+                          )}
+                      </div>
+                    </div>
+                    <input
+                      type="range"
+                      min={5}
+                      max={100}
+                      step={5}
+                      value={activeLaserPower}
+                      onChange={(e) =>
+                        onUpdateSelectedPaths({ overrideLaserPowerPct: Number(e.target.value) })
+                      }
+                      className="w-full"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2 items-end">
+                    <div>
+                      <div className="flex items-center justify-between gap-1 mb-1">
+                        <label className="block text-[10px] text-slate-400">
+                          Passes {selLaserPasses === 'mixed' ? '(mixed)' : ''}
+                        </label>
+                        {activeLaserRec &&
+                          !activeLaserRec.isUnsupported &&
+                          (selLaserPasses === 'mixed' ||
+                            Math.round(selLaserPasses ?? settings.laserPasses) !== activeLaserRec.passes) && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onUpdateSelectedPaths({
+                                  overrideLaserPasses:
+                                    activeLaserRec.passes === settings.laserPasses
+                                      ? undefined
+                                      : activeLaserRec.passes,
+                                })
+                              }
+                              title={`Reset passes to recommended ${activeLaserRec.passes}`}
+                              aria-label={`Reset passes to recommended ${activeLaserRec.passes}`}
+                              className="text-slate-400 hover:text-amber-400 transition-colors shrink-0"
+                            >
+                              <RotateCcw className="w-3 h-3" />
+                            </button>
+                          )}
+                      </div>
+                      <NumericInput
+                        min={1}
+                        max={12}
+                        integer
+                        placeholder={selLaserPasses === 'mixed' ? 'Mixed' : undefined}
+                        value={selLaserPasses === 'mixed' ? undefined : (selLaserPasses ?? settings.laserPasses)}
+                        onCommit={(val) => onUpdateSelectedPaths({ overrideLaserPasses: val })}
+                        className="w-full bg-[#161920] border border-[#323846] placeholder:text-slate-400 focus:border-amber-500 focus:outline-none rounded px-2 py-1 text-xs font-mono tabular-nums text-slate-100"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] text-slate-400 mb-1">
+                        Color → power{' '}
+                        {selLaserColorMap === 'mixed'
+                          ? '(mixed)'
+                          : selLaserColorMap === undefined
+                          ? '(default)'
+                          : ''}
+                      </label>
+                      <div className="flex items-center gap-1 bg-[#161920] border border-[#323846] rounded p-0.5 text-[10px] h-[26px]">
+                        <button
+                          type="button"
+                          onClick={() => onUpdateSelectedPaths({ overrideLaserColorPowerMap: true })}
+                          className={`flex-1 h-full rounded transition-colors ${modeToggleBtnClass(
+                            selLaserColorMap === true,
+                            selLaserColorMap === undefined && effectiveLaserColorMap
+                          )}`}
+                        >
+                          On
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onUpdateSelectedPaths({ overrideLaserColorPowerMap: false })}
+                          className={`flex-1 h-full rounded transition-colors ${modeToggleBtnClass(
+                            selLaserColorMap === false,
+                            selLaserColorMap === undefined && !effectiveLaserColorMap
+                          )}`}
+                        >
+                          Off
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  {effectiveLaserColorMap && (
+                    <div className="bg-[#161920] border border-[#323846] rounded p-2 space-y-1">
+                      {LASER_COLOR_SWATCH_LEGEND.slice(0, 4).map((s) => (
+                        <div key={s.hex} className="flex items-center justify-between text-[10px]">
+                          <span className="flex items-center gap-1.5">
+                            <span className="w-2.5 h-2.5 rounded-sm border border-[#323846]" style={{ backgroundColor: s.hex }} />
+                            <span className="text-slate-300">{s.label}</span>
+                          </span>
+                          <span className="font-mono text-amber-400">
+                            {getColorLaserPowerPct(activeLaserPower, s.hex)}%
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="pt-2 border-t border-[#262b36] space-y-2">
+                    {onUpdateSettings && (
+                      <div>
+                        <span className="block text-[10px] text-slate-400 mb-1">Power Mode</span>
+                        <div className="grid grid-cols-2 gap-1 bg-[#161920] border border-[#323846] rounded p-0.5 text-[10px]">
+                          <button
+                            type="button"
+                            onClick={() => onUpdateSettings({ laserDynamicPower: false })}
+                            title="Original Gordix M03/M05 constant power per stroke (S0–S255)"
+                            className={`py-1 rounded font-medium transition-colors ${
+                              !settings.laserDynamicPower
+                                ? 'bg-[#262b36] text-amber-400'
+                                : 'text-slate-400 hover:text-slate-200'
+                            }`}
+                          >
+                            M03 Constant
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onUpdateSettings({ laserDynamicPower: true })}
+                            title="GRBL M4 dynamic power scales output with speed for grayscale engraving and clean corners (S0–S255)"
+                            className={`py-1 rounded font-medium transition-colors ${
+                              settings.laserDynamicPower
+                                ? 'bg-amber-500 text-slate-950 font-semibold'
+                                : 'text-slate-400 hover:text-slate-200'
+                            }`}
+                          >
+                            M4 Dynamic
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                  </div>
+                </div>
+                );
+              })()}
+              </div>
+              )}
+            </section>
+
+              {(settings.operation === 'laser' || settings.operation === 'draw') && (
+                <>
+                  {/* Outline */}
+                  <section className="rounded-lg bg-[#0f1115] border border-[#343b49] overflow-hidden">
+                    <div className="px-3 py-2 bg-[#1c2029] border-b border-[#262b36] flex items-center justify-between gap-2">
+                      <h3 className="text-xs font-semibold text-slate-100 flex items-center gap-1.5">
+                        <Square className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                        Outline
+                      </h3>
+                    </div>
+                    <div className="p-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <label className="text-[11px] text-slate-300">
+                          Draw outline{' '}
+                          {selDrawOutline === 'mixed' ? (
+                            <span className="text-amber-400">(mixed)</span>
+                          ) : selDrawOutline === undefined ? (
+                            <span className="text-slate-500">(default)</span>
+                          ) : null}
+                        </label>
+                        <div className="flex items-center gap-1 bg-[#161920] border border-[#323846] rounded p-0.5 text-[10px]">
+                          <button
+                            type="button"
+                            onClick={() => onUpdateSelectedPaths({ overrideDrawOutline: true })}
+                            className={`px-2 py-0.5 rounded transition-colors ${modeToggleBtnClass(
+                              selDrawOutline === true,
+                              selDrawOutline === undefined && effectiveOutlineEnabled
+                            )}`}
+                          >
+                            On
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onUpdateSelectedPaths({ overrideDrawOutline: false })}
+                            className={`px-2 py-0.5 rounded transition-colors ${modeToggleBtnClass(
+                              selDrawOutline === false,
+                              selDrawOutline === undefined && !effectiveOutlineEnabled
+                            )}`}
+                          >
+                            Off
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </section>
+
+                  {/* Hatch */}
+                  {anySelectedClosed && (
+                    <section className="rounded-lg bg-[#0f1115] border border-[#343b49] overflow-hidden">
+                      <div className="px-3 py-2 bg-[#1c2029] border-b border-[#262b36] flex items-center justify-between gap-2">
+                        <h3 className="text-xs font-semibold text-slate-100 flex items-center gap-1.5">
+                          <Grid3x3 className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                          Hatch
+                        </h3>
+                      </div>
+                      <div className="p-3 space-y-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <label className="text-[11px] text-slate-300">
+                            Hatch fill closed shapes{' '}
+                            {selHatch === 'mixed' ? (
+                              <span className="text-amber-400">(mixed)</span>
+                            ) : selHatch === undefined ? (
+                              <span className="text-slate-500">(default)</span>
+                            ) : null}
+                          </label>
+                          <div className="flex items-center gap-1 bg-[#161920] border border-[#323846] rounded p-0.5 text-[10px]">
+                            <button
+                              type="button"
+                              onClick={() => onUpdateSelectedPaths({ overrideHatchFill: true })}
+                              className={`px-2 py-0.5 rounded transition-colors ${modeToggleBtnClass(
+                                selHatch === true,
+                                selHatch === undefined && effectiveHatchEnabled
+                              )}`}
+                            >
+                              On
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onUpdateSelectedPaths({ overrideHatchFill: false })}
+                              className={`px-2 py-0.5 rounded transition-colors ${modeToggleBtnClass(
+                                selHatch === false,
+                                selHatch === undefined && !effectiveHatchEnabled
+                              )}`}
+                            >
+                              Off
+                            </button>
+                          </div>
+                        </div>
+
+                        {effectiveHatchEnabled && (
+                          <div className="space-y-2.5 pt-0.5">
+                            <div className="grid grid-cols-2 gap-2">
+                              <div>
+                                <label className="block text-[10px] text-slate-400 mb-0.5">
+                                  Spacing (mm) {selHatchSpacing === 'mixed' ? '(mixed)' : ''}
+                                </label>
+                                <NumericInput
+                                  min={0.15}
+                                  max={15}
+                                  decimals={2}
+                                  placeholder={selHatchSpacing === 'mixed' ? 'Mixed' : undefined}
+                                  value={
+                                    selHatchSpacing === 'mixed'
+                                      ? undefined
+                                      : (selHatchSpacing ?? settings.hatchSpacingMm)
+                                  }
+                                  onCommit={(val) =>
+                                    onUpdateSelectedPaths({ overrideHatchSpacingMm: val })
+                                  }
+                                  className="w-full bg-[#161920] border border-[#323846] placeholder:text-slate-400 focus:border-amber-500 focus:outline-none rounded-md px-2 py-1 text-xs font-mono tabular-nums text-slate-100"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[10px] text-slate-400 mb-0.5">
+                                  Angle (°) {selHatchAngle === 'mixed' ? '(mixed)' : ''}
+                                </label>
+                                <NumericInput
+                                  min={0}
+                                  max={180}
+                                  decimals={1}
+                                  placeholder={selHatchAngle === 'mixed' ? 'Mixed' : undefined}
+                                  value={
+                                    selHatchAngle === 'mixed'
+                                      ? undefined
+                                      : (selHatchAngle ?? settings.hatchAngleDeg)
+                                  }
+                                  onCommit={(val) =>
+                                    onUpdateSelectedPaths({ overrideHatchAngleDeg: val })
+                                  }
+                                  className="w-full bg-[#161920] border border-[#323846] placeholder:text-slate-400 focus:border-amber-500 focus:outline-none rounded-md px-2 py-1 text-xs font-mono tabular-nums text-slate-100"
+                                />
+                              </div>
+                            </div>
+
+                            {settings.operation === 'laser' ? (
+                              <div>
+                                <div className="flex items-center justify-between gap-1 text-[10px] mb-0.5">
+                                  <span className="text-slate-400">
+                                    Hatch power{' '}
+                                    {selHatchLaserPower === 'mixed'
+                                      ? '(mixed)'
+                                      : selHatchLaserPower === undefined
+                                      ? '(matches path)'
+                                      : ''}
+                                  </span>
+                                  <div className="flex items-center gap-1.5">
+                                    <span className="font-mono text-amber-400 tabular-nums">
+                                      {selHatchLaserPower === 'mixed'
+                                        ? 'Mixed'
+                                        : `${activeHatchLaserPower}% (${((activeHatchLaserPower / 100) * machine.laserMaxPowerW).toFixed(1)} W)`}
+                                    </span>
+                                    {selHatchLaserPower !== undefined && (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          onUpdateSelectedPaths({ overrideHatchLaserPowerPct: undefined })
+                                        }
+                                        title="Reset hatch power to match path power"
+                                        aria-label="Reset hatch power to match path power"
+                                        className="text-slate-400 hover:text-amber-400 transition-colors shrink-0"
+                                      >
+                                        <RotateCcw className="w-3 h-3" />
+                                      </button>
+                                    )}
+                                  </div>
+                                </div>
+                                <input
+                                  type="range"
+                                  min={5}
+                                  max={100}
+                                  step={5}
+                                  value={activeHatchLaserPower}
+                                  onChange={(e) =>
+                                    onUpdateSelectedPaths({
+                                      overrideHatchLaserPowerPct: Number(e.target.value),
+                                    })
+                                  }
+                                  className="w-full"
+                                />
+                              </div>
+                            ) : (
+                              <div>
+                                <div className="flex items-center justify-between gap-1 text-[10px] mb-0.5">
+                                  <span className="text-slate-400">
+                                    Hatch pressure{' '}
+                                    {selHatchPenS === 'mixed'
+                                      ? '(mixed)'
+                                      : selHatchPenS === undefined
+                                      ? '(matches path)'
+                                      : ''}
+                                  </span>
+                                  <div className="flex items-center gap-1.5">
+                                    <span className="font-mono text-amber-400 tabular-nums">
+                                      {selHatchPenS === 'mixed' ? 'Mixed' : `${activeHatchPenS}`}
+                                    </span>
+                                    {selHatchPenS !== undefined && (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          onUpdateSelectedPaths({ overrideHatchPenS: undefined })
+                                        }
+                                        title="Reset hatch pressure to match path pressure"
+                                        aria-label="Reset hatch pressure to match path pressure"
+                                        className="text-slate-400 hover:text-amber-400 transition-colors shrink-0"
+                                      >
+                                        <RotateCcw className="w-3 h-3" />
+                                      </button>
+                                    )}
+                                  </div>
+                                </div>
+                                <input
+                                  type="range"
+                                  min={0}
+                                  max={255}
+                                  step={1}
+                                  value={activeHatchPenS}
+                                  onChange={(e) =>
+                                    onUpdateSelectedPaths({
+                                      overrideHatchPenS: Number(e.target.value),
+                                    })
+                                  }
+                                  className="w-full"
+                                />
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </section>
+                  )}
+
+                  {/* Grayscale (Pen mode) */}
+                  {settings.operation === 'draw' && (
+                    <section className="rounded-lg bg-[#0f1115] border border-[#343b49] overflow-hidden">
+                      <div className="px-3 py-2 bg-[#1c2029] border-b border-[#262b36] flex items-center justify-between gap-2">
+                        <h3 className="text-xs font-semibold text-slate-100 flex items-center gap-1.5">
+                          <Contrast className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                          Grayscale
+                        </h3>
+                      </div>
+                      <div className="p-3 space-y-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <label className="text-[11px] text-slate-300">
+                            Grayscale pressure range{' '}
+                            {selGrayscale === 'mixed' ? (
+                              <span className="text-amber-400">(mixed)</span>
+                            ) : selGrayscale === undefined ? (
+                              <span className="text-slate-500">(default)</span>
+                            ) : null}
+                          </label>
+                          <div className="flex items-center gap-1 bg-[#161920] border border-[#323846] rounded p-0.5 text-[10px]">
+                            <button
+                              type="button"
+                              onClick={() => onUpdateSelectedPaths({ overrideDrawGrayscale: true })}
+                              className={`px-2 py-0.5 rounded transition-colors ${modeToggleBtnClass(
+                                selGrayscale === true,
+                                selGrayscale === undefined && effectiveGrayscaleEnabled
+                              )}`}
+                            >
+                              On
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onUpdateSelectedPaths({ overrideDrawGrayscale: false })}
+                              className={`px-2 py-0.5 rounded transition-colors ${modeToggleBtnClass(
+                                selGrayscale === false,
+                                selGrayscale === undefined && !effectiveGrayscaleEnabled
+                              )}`}
+                            >
+                              Off
+                            </button>
+                          </div>
+                        </div>
+
+                        {effectiveGrayscaleEnabled && (
+                          <div className="space-y-1.5 pt-0.5 text-[10px]">
+                            <div className="flex justify-between">
+                              <span className="text-slate-400">Range</span>
+                              <span className="font-mono text-amber-400">
+                                Min {activeGrayMinS} - Max {activeGrayMaxS}
+                              </span>
+                            </div>
+                            <input
+                              type="range"
+                              min={0}
+                              max={255}
+                              step={5}
+                              value={activeGrayMinS}
+                              onChange={(e) => {
+                                const next = Number(e.target.value);
+                                onUpdateSelectedPaths({
+                                  overrideDrawGrayscaleMinS: next,
+                                  overrideDrawGrayscaleMaxS: Math.max(next, activeGrayMaxS),
+                                });
+                              }}
+                              className="w-full"
+                            />
+                            <input
+                              type="range"
+                              min={0}
+                              max={255}
+                              step={5}
+                              value={activeGrayMaxS}
+                              onChange={(e) => {
+                                const next = Number(e.target.value);
+                                onUpdateSelectedPaths({
+                                  overrideDrawGrayscaleMaxS: next,
+                                  overrideDrawGrayscaleMinS: Math.min(next, activeGrayMinS),
+                                });
+                              }}
+                              className="w-full"
+                            />
+                            <div className="flex justify-between text-slate-500">
+                              <span>Black → {getColorPenS(activeGrayMinS, activeGrayMaxS, '#000000')}</span>
+                              <span>White → {getColorPenS(activeGrayMinS, activeGrayMaxS, '#ffffff')}</span>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    </section>
+                  )}
+                </>
+              )}
+
+              {/* Shared Feed Rate override */}
+              <section className="rounded-lg bg-[#0f1115] border border-[#343b49] overflow-hidden">
+                <div className="px-3 py-2 bg-[#1c2029] border-b border-[#262b36] flex items-center justify-between gap-2">
+                  <h3 className="text-xs font-semibold text-slate-100 flex items-center gap-1.5">
+                    <Gauge className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                    Feed override
+                  </h3>
+                  {(() => {
+                    const recFeed =
+                      activeLaserRec && !activeLaserRec.isUnsupported
+                        ? activeLaserRec.feedRateMmMin
+                        : feedsCalc?.effectiveFeedMmMin;
+                    if (!recFeed || recFeed <= 0) return null;
+                    const clampedRec = Math.min(recFeed, machine.maxFeedXY);
+                    const curFeed =
+                      selFeed === 'mixed'
+                        ? undefined
+                        : (selFeed ?? Math.min(settings.feedRateMmMin, machine.maxFeedXY));
+                    if (curFeed !== undefined && Math.round(curFeed) === Math.round(clampedRec)) return null;
+                    return (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onUpdateSelectedPaths({
+                            overrideFeedRateMmMin:
+                              Math.round(clampedRec) === Math.round(settings.feedRateMmMin)
+                                ? undefined
+                                : Math.round(clampedRec),
+                          })
+                        }
+                        title={`Reset to recommended ${Math.round(clampedRec)} mm/min`}
+                        aria-label={`Reset feed to recommended ${Math.round(clampedRec)} mm/min`}
+                        className="text-slate-400 hover:text-amber-400 transition-colors shrink-0"
+                      >
+                        <RotateCcw className="w-3 h-3" />
+                      </button>
+                    );
+                  })()}
+                </div>
+                <div className="p-3">
+                  <label className="block text-[10px] text-slate-400 mb-0.5">
+                    mm/min {selFeed === 'mixed' ? '(mixed)' : `(max ${machine.maxFeedXY})`}
+                  </label>
+                  <NumericInput
+                    min={30}
+                    max={machine.maxFeedXY}
+                    integer
+                    placeholder={selFeed === 'mixed' ? 'Mixed' : undefined}
+                    value={
+                      selFeed === 'mixed'
+                        ? undefined
+                        : (selFeed ?? Math.min(settings.feedRateMmMin, machine.maxFeedXY))
+                    }
+                    onCommit={(val) => onUpdateSelectedPaths({ overrideFeedRateMmMin: val })}
+                    className="w-full bg-[#161920] border border-[#323846] placeholder:text-slate-400 focus:border-amber-500 focus:outline-none rounded-md px-2 py-1 text-xs font-mono tabular-nums text-slate-100"
+                  />
+                </div>
+              </section>
+            </>
+          ) : !(imageLayer && isImageSelected) ? (
+            <div className="h-56 flex flex-col items-center justify-center text-center px-4 bg-[#0f1115] border border-dashed border-[#262b36] rounded-lg space-y-2">
+              <MousePointerClick className="w-6 h-6 text-slate-500" />
+              <div className="text-xs font-medium text-slate-200">No path selected</div>
+              <p className="text-[11px] text-slate-400 leading-relaxed">
+                Click a vector path or image in the <span className="text-slate-200 font-medium">Paths</span> tab to edit per-path settings.
+              </p>
+            </div>
+          ) : null}
+
+          {/* Image Engraving / Dithering settings when the raster image is selected */}
+          {imageLayer && isImageSelected && (() => {
+            const ditherOptions = getDitherOptionsForOp(settings.operation);
+            const activeOption =
+              ditherOptions.find((o) => o.id === imageLayer.ditherMode) || ditherOptions[0];
+            const maxAllowedDepth = Math.max(0.5, settings.stockThicknessMm);
+            const minDepth = Math.min(imageLayer.minDepthMm ?? 0, maxAllowedDepth);
+            const maxDepth = Math.max(
+              minDepth,
+              Math.min(imageLayer.maxDepthMm ?? Math.min(3, maxAllowedDepth), maxAllowedDepth)
+            );
+            const minPressure = imageLayer.minPressureS ?? (settings.drawGrayscale ? settings.drawGrayscaleMinS : 0);
+            const maxPressure = imageLayer.maxPressureS ?? (settings.drawGrayscale ? settings.drawGrayscaleMaxS : 255);
+            const minPower = imageLayer.minPowerPct ?? 0;
+            const maxPower = imageLayer.engravePowerPct;
+            return (
+              <section className="rounded-lg bg-[#0f1115] border border-[#343b49] overflow-hidden">
+                <div className="px-3 py-2 bg-[#1c2029] border-b border-[#262b36] flex items-center justify-between gap-2">
+                  <h3 className="text-xs font-semibold text-slate-100 flex items-center gap-1.5 min-w-0">
+                    <ImageIcon className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                    <span className="truncate" title={imageLayer.fileName}>
+                      {imageLayer.fileName}
+                    </span>
+                  </h3>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <label className="flex items-center gap-1 text-[10px] text-slate-300 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={imageLayer.enabled}
+                        onChange={(e) => onUpdateImageLayer?.({ enabled: e.target.checked })}
+                        className="accent-amber-500 w-3.5 h-3.5 rounded"
+                      />
+                      On
+                    </label>
+                    {onRemoveImageLayer && (
+                      <button
+                        type="button"
+                        onClick={onRemoveImageLayer}
+                        title="Remove image layer"
+                        className="p-1 rounded border border-[#323846] bg-[#161920] hover:bg-red-500/20 hover:border-red-500/50 text-slate-400 hover:text-red-300 transition-colors"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={onClearSelection}
+                      className="px-2 py-0.5 text-[11px] text-slate-200 hover:text-white rounded border border-[#323846] bg-[#161920] hover:bg-[#1f2430] transition-colors"
+                    >
+                      Done
+                    </button>
+                  </div>
+                </div>
+
+                <div className="p-3 space-y-2.5">
+                <div>
+                  <label className="block text-[10px] text-slate-400 mb-1">Conversion mode</label>
+                  <select
+                    value={activeOption.id}
+                    onChange={(e) =>
+                      onUpdateImageLayer?.({
+                        ditherMode: e.target.value as ImageLayerState['ditherMode'],
+                      })
+                    }
+                    className="w-full bg-[#161920] border border-[#323846] focus:border-amber-500 focus:outline-none rounded-md px-2 py-1.5 text-xs text-slate-100"
+                  >
+                    {ditherOptions.map((opt) => (
+                      <option key={opt.id} value={opt.id}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                  <p className="text-[10px] text-slate-500 mt-1 leading-snug">
+                    {activeOption.description}
+                  </p>
+                  {settings.operation === 'laser' && activeOption.id === 'grayscale' && (
+                    settings.laserDynamicPower ? (
+                      <p className="text-[10px] text-emerald-400 mt-1.5 leading-snug">
+                        M4 dynamic power active — intensity scales with speed.
+                      </p>
+                    ) : (
+                      <div className="mt-1.5 flex items-center justify-between gap-2 bg-amber-500/10 border border-amber-500/30 rounded px-2 py-1.5 text-[10px]">
+                        <span className="text-amber-300 leading-snug">
+                          Use M4 dynamic power for smoother grayscale.
+                        </span>
+                        {onUpdateSettings && (
+                          <button
+                            type="button"
+                            onClick={() => onUpdateSettings({ laserDynamicPower: true })}
+                            className="shrink-0 px-2 py-0.5 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold transition-colors"
+                          >
+                            Enable M4
+                          </button>
+                        )}
+                      </div>
+                    )
+                  )}
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-[10px] text-slate-400 mb-0.5">Step (mm)</label>
+                    <NumericInput
+                      min={0.25}
+                      max={4}
+                      decimals={2}
+                      value={imageLayer.lineSpacingMm}
+                      onCommit={(val) => onUpdateImageLayer?.({ lineSpacingMm: val })}
+                      className="w-full bg-[#161920] border border-[#323846] focus:border-amber-500 focus:outline-none rounded-md px-2 py-1 text-xs font-mono tabular-nums text-slate-100"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] text-slate-400 mb-0.5">Feed (mm/min)</label>
+                    <NumericInput
+                      min={60}
+                      max={machine.maxFeedXY}
+                      integer
+                      value={imageLayer.engraveFeedMmMin}
+                      onCommit={(val) => onUpdateImageLayer?.({ engraveFeedMmMin: val })}
+                      className="w-full bg-[#161920] border border-[#323846] focus:border-amber-500 focus:outline-none rounded-md px-2 py-1 text-xs font-mono tabular-nums text-slate-100"
+                    />
+                  </div>
+                </div>
+
+                {settings.operation === 'route' && (
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="block text-[10px] text-slate-400 mb-0.5">Min depth (mm)</label>
+                      <NumericInput
+                        min={0}
+                        max={maxDepth}
+                        decimals={2}
+                        value={minDepth}
+                        onCommit={(val) => onUpdateImageLayer?.({ minDepthMm: val })}
+                        className="w-full bg-[#161920] border border-[#323846] focus:border-amber-500 focus:outline-none rounded-md px-2 py-1 text-xs font-mono tabular-nums text-slate-100"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] text-slate-400 mb-0.5">Max depth (mm)</label>
+                      <NumericInput
+                        min={Math.max(0.1, minDepth)}
+                        max={maxAllowedDepth}
+                        decimals={2}
+                        value={maxDepth}
+                        onCommit={(val) => onUpdateImageLayer?.({ maxDepthMm: val })}
+                        className="w-full bg-[#161920] border border-[#323846] focus:border-amber-500 focus:outline-none rounded-md px-2 py-1 text-xs font-mono tabular-nums text-slate-100"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {settings.operation === 'draw' && (
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="block text-[10px] text-slate-400 mb-0.5">Min pressure</label>
+                      <NumericInput
+                        min={0}
+                        max={maxPressure}
+                        integer
+                        value={minPressure}
+                        onCommit={(val) => onUpdateImageLayer?.({ minPressureS: val })}
+                        className="w-full bg-[#161920] border border-[#323846] focus:border-amber-500 focus:outline-none rounded-md px-2 py-1 text-xs font-mono tabular-nums text-slate-100"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] text-slate-400 mb-0.5">Max pressure</label>
+                      <NumericInput
+                        min={minPressure}
+                        max={255}
+                        integer
+                        value={maxPressure}
+                        onCommit={(val) => onUpdateImageLayer?.({ maxPressureS: val })}
+                        className="w-full bg-[#161920] border border-[#323846] focus:border-amber-500 focus:outline-none rounded-md px-2 py-1 text-xs font-mono tabular-nums text-slate-100"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {settings.operation === 'laser' && (
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="block text-[10px] text-slate-400 mb-0.5">Min power (%)</label>
+                      <NumericInput
+                        min={0}
+                        max={maxPower}
+                        integer
+                        value={minPower}
+                        onCommit={(val) => onUpdateImageLayer?.({ minPowerPct: val })}
+                        className="w-full bg-[#161920] border border-[#323846] focus:border-amber-500 focus:outline-none rounded-md px-2 py-1 text-xs font-mono tabular-nums text-slate-100"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] text-slate-400 mb-0.5">Max power (%)</label>
+                      <NumericInput
+                        min={Math.max(5, minPower)}
+                        max={100}
+                        integer
+                        value={maxPower}
+                        onCommit={(val) => onUpdateImageLayer?.({ engravePowerPct: val })}
+                        className="w-full bg-[#161920] border border-[#323846] focus:border-amber-500 focus:outline-none rounded-md px-2 py-1 text-xs font-mono tabular-nums text-slate-100"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                <div className="space-y-1.5">
+                  <div>
+                    <div className="flex justify-between text-[10px] text-slate-400">
+                      <span>Brightness</span>
+                      <span className="font-mono tabular-nums">{imageLayer.brightness}</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={-50}
+                      max={50}
+                      step={1}
+                      value={imageLayer.brightness}
+                      onChange={(e) => onUpdateImageLayer?.({ brightness: Number(e.target.value) })}
+                      className="w-full"
+                    />
+                  </div>
+                  <div>
+                    <div className="flex justify-between text-[10px] text-slate-400">
+                      <span>Contrast</span>
+                      <span className="font-mono tabular-nums">{imageLayer.contrast}</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={-50}
+                      max={50}
+                      step={1}
+                      value={imageLayer.contrast}
+                      onChange={(e) => onUpdateImageLayer?.({ contrast: Number(e.target.value) })}
+                      className="w-full"
+                    />
+                  </div>
+                  <label className="flex items-center justify-between text-[11px] text-slate-300 cursor-pointer pt-0.5">
+                    <span>Invert image</span>
+                    <input
+                      type="checkbox"
+                      checked={imageLayer.invert}
+                      onChange={(e) => onUpdateImageLayer?.({ invert: e.target.checked })}
+                      className="accent-amber-500 w-3.5 h-3.5 rounded"
+                    />
+                  </label>
+                </div>
+
+                {(() => {
+                  const baseW = Math.max(1, imageLayer.baseWidthMm);
+                  const aspect =
+                    imageLayer.naturalWidth > 0
+                      ? imageLayer.naturalHeight / imageLayer.naturalWidth
+                      : 1;
+                  const baseH = Math.max(1, baseW * aspect);
+                  const curW = imageSizeMm?.widthMm ?? baseW * (imageLayer.scalePct / 100);
+                  const curH = imageSizeMm?.heightMm ?? baseH * (imageLayer.scalePct / 100);
+                  const machineOrigin = getMachineOrigin(machine);
+                  const cornerMode = isCornerOrigin(machineOrigin);
+                  const originLbl = getOriginLabel(machineOrigin);
+
+                  const getImgElemBounds = (scalePctVal: number) => {
+                    const s = Math.max(0.01, scalePctVal / 100);
+                    const wScaled = Math.max(5, baseW * s);
+                    const hScaled = wScaled * aspect;
+                    return {
+                      minX: -wScaled / 2,
+                      maxX: wScaled / 2,
+                      minY: -hScaled / 2,
+                      maxY: hScaled / 2,
+                    };
+                  };
+
+                  const curImgBounds = getImgElemBounds(imageLayer.scalePct);
+                  const imgDisplayOffset = elementInternalToDisplayOffset(
+                    machineOrigin,
+                    settings.stockWidthMm,
+                    settings.stockHeightMm,
+                    curImgBounds,
+                    imageLayer.offsetXMm,
+                    imageLayer.offsetYMm
+                  );
+                  const { minX, maxX, minY, maxY } = getElementDisplayOffsetBounds(
+                    machineOrigin,
+                    settings.stockWidthMm,
+                    settings.stockHeightMm,
+                    curImgBounds,
+                    settings.originOffsetX,
+                    settings.originOffsetY
+                  );
+                  const handleImgScaleChange = (rawScalePct: number) => {
+                    const nextScale = Math.max(5, Math.min(1000, rawScalePct));
+                    const nextImgBounds = getImgElemBounds(nextScale);
+                    const nextDispBounds = getElementDisplayOffsetBounds(
+                      machineOrigin,
+                      settings.stockWidthMm,
+                      settings.stockHeightMm,
+                      nextImgBounds,
+                      settings.originOffsetX,
+                      settings.originOffsetY
+                    );
+                    const curDisp = elementInternalToDisplayOffset(
+                      machineOrigin,
+                      settings.stockWidthMm,
+                      settings.stockHeightMm,
+                      nextImgBounds,
+                      imageLayer.offsetXMm,
+                      imageLayer.offsetYMm
+                    );
+                    const nextInt = elementDisplayToInternalOffset(
+                      machineOrigin,
+                      settings.stockWidthMm,
+                      settings.stockHeightMm,
+                      nextImgBounds,
+                      Math.max(nextDispBounds.minX, Math.min(nextDispBounds.maxX, curDisp.x)),
+                      Math.max(nextDispBounds.minY, Math.min(nextDispBounds.maxY, curDisp.y))
+                    );
+                    onUpdateImageLayer?.({
+                      scalePct: nextScale,
+                      offsetXMm: nextInt.x,
+                      offsetYMm: nextInt.y,
+                    });
+                  };
+
+                  return (
+                    <div className="pt-2 border-t border-[#262b36] space-y-2">
+                      <div className="grid grid-cols-3 gap-1.5">
+                        <div>
+                          <label className="block text-[10px] text-slate-400 mb-0.5">Width</label>
+                          <NumericInput
+                            min={5}
+                            decimals={1}
+                            value={curW}
+                            onCommit={(nextW) => handleImgScaleChange((nextW / baseW) * 100)}
+                            className="w-full bg-[#161920] border border-[#323846] focus:border-amber-500 focus:outline-none rounded px-1.5 py-1 text-[11px] font-mono tabular-nums"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] text-slate-400 mb-0.5">Height</label>
+                          <NumericInput
+                            min={5}
+                            decimals={1}
+                            value={curH}
+                            onCommit={(nextH) => handleImgScaleChange((nextH / baseH) * 100)}
+                            className="w-full bg-[#161920] border border-[#323846] focus:border-amber-500 focus:outline-none rounded px-1.5 py-1 text-[11px] font-mono tabular-nums"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] text-slate-400 mb-0.5">Scale %</label>
+                          <NumericInput
+                            min={5}
+                            max={1000}
+                            decimals={1}
+                            value={imageLayer.scalePct}
+                            onCommit={(val) => handleImgScaleChange(val)}
+                            className="w-full bg-[#161920] border border-[#323846] focus:border-amber-500 focus:outline-none rounded px-1.5 py-1 text-[11px] font-mono tabular-nums"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between text-[10px] text-slate-400">
+                          <span>
+                            {cornerMode ? `Offset from ${originLbl.toLowerCase()} (mm)` : 'Alignment offset (mm)'}
+                          </span>
+                          {onCenterImageOnVector && (
+                            <button
+                              type="button"
+                              onClick={onCenterImageOnVector}
+                              className="px-1.5 py-0.5 text-[10px] font-medium text-slate-300 bg-[#161920] hover:bg-[#1f2430] border border-[#323846] rounded flex items-center gap-1 transition-colors"
+                            >
+                              <AlignCenter className="w-2.5 h-2.5 text-amber-400" />
+                              Center
+                            </button>
+                          )}
+                        </div>
+                        <div className="grid grid-cols-2 gap-1.5">
+                          <div>
+                            <label className="block text-[10px] text-slate-500 mb-0.5">
+                              Offset X <span className="font-mono text-[9px] text-slate-600">({minX}…{maxX})</span>
+                            </label>
+                            <NumericInput
+                              min={minX}
+                              max={maxX}
+                              decimals={1}
+                              value={Math.max(minX, Math.min(maxX, imgDisplayOffset.x))}
+                              onCommit={(val) => {
+                                const clamped = Math.max(minX, Math.min(maxX, val));
+                                const nextInt = elementDisplayToInternalOffset(
+                                  machineOrigin,
+                                  settings.stockWidthMm,
+                                  settings.stockHeightMm,
+                                  curImgBounds,
+                                  clamped,
+                                  imgDisplayOffset.y
+                                );
+                                onUpdateImageLayer?.({ offsetXMm: nextInt.x });
+                              }}
+                              title={
+                                cornerMode
+                                  ? `Distance from stock ${originLbl.toLowerCase()} corner to image ${originLbl.toLowerCase()} corner (${minX} to ${maxX} mm)`
+                                  : `Valid X offset to stay inside stock: ${minX} to ${maxX} mm`
+                              }
+                              className="w-full bg-[#161920] border border-[#323846] focus:border-amber-500 focus:outline-none rounded px-1.5 py-1 text-[11px] font-mono tabular-nums"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] text-slate-500 mb-0.5">
+                              Offset Y <span className="font-mono text-[9px] text-slate-600">({minY}…{maxY})</span>
+                            </label>
+                            <NumericInput
+                              min={minY}
+                              max={maxY}
+                              decimals={1}
+                              value={Math.max(minY, Math.min(maxY, imgDisplayOffset.y))}
+                              onCommit={(val) => {
+                                const clamped = Math.max(minY, Math.min(maxY, val));
+                                const nextInt = elementDisplayToInternalOffset(
+                                  machineOrigin,
+                                  settings.stockWidthMm,
+                                  settings.stockHeightMm,
+                                  curImgBounds,
+                                  imgDisplayOffset.x,
+                                  clamped
+                                );
+                                onUpdateImageLayer?.({ offsetYMm: nextInt.y });
+                              }}
+                              title={
+                                cornerMode
+                                  ? `Distance from stock ${originLbl.toLowerCase()} corner to image ${originLbl.toLowerCase()} corner (${minY} to ${maxY} mm)`
+                                  : `Valid Y offset to stay inside stock: ${minY} to ${maxY} mm`
+                              }
+                              className="w-full bg-[#161920] border border-[#323846] focus:border-amber-500 focus:outline-none rounded px-1.5 py-1 text-[11px] font-mono tabular-nums"
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()}
+                </div>
+              </section>
+            );
+          })()}
+
+          {/* Compact job estimate footer */}
+          <section className="pt-2 border-t border-[#262b36] space-y-1.5 text-xs">
+            <div className="flex justify-between">
+              <span className="text-slate-400">Estimated runtime</span>
+              <span className="font-mono tabular-nums text-slate-100">
+                {Math.floor(toolpath.totalDurationSec / 60)}m {Math.round(toolpath.totalDurationSec % 60)}s
+              </span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-slate-400">Cutting distance</span>
+              <span className="font-mono tabular-nums text-slate-100">
+                {(toolpath.totalCutDistanceMm / 1000).toFixed(2)} m
+              </span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-slate-400">Max passes</span>
+              <span className="font-mono tabular-nums text-slate-100">{toolpath.passCount}</span>
+            </div>
+          </section>
+        </div>
+      )}
+    </aside>
+  );
+}
