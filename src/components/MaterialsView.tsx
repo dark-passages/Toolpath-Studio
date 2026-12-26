@@ -40,6 +40,7 @@ import {
   LASER_REF_THICKNESS_MM,
   type LaserTask,
 } from '../utils/laserCalculator';
+import { useI18n } from '../i18n/LanguageContext';
 
 interface MaterialsViewProps {
   materials: MaterialPreset[];
@@ -109,6 +110,7 @@ export function MaterialsView({
   onAddCustomTool,
   onDeleteCustomTool,
 }: MaterialsViewProps) {
+  const { t } = useI18n();
   const [search, setSearch] = useState('');
   const [catFilter, setCatFilter] = useState<'all' | MaterialCategory>('all');
   const [calcMatId, setCalcMatId] = useState(activeMaterialId);
@@ -242,9 +244,9 @@ export function MaterialsView({
         {/* Left: CNC Cutting Bits & Feeds & Speeds Calculator */}
         <div className="lg:col-span-5 bg-[#161920] border border-[#262b36] rounded-xl p-6 space-y-5 lg:sticky lg:top-6">
           <div>
-            <h1 className="text-xl font-semibold text-slate-100">Cutting Bit Collection</h1>
+            <h1 className="text-xl font-semibold text-slate-100">{t.matBitCollectionTitle}</h1>
             <p className="text-xs text-slate-400 mt-1">
-              Configure router bits and manage the bits saved to My Collection.
+              {t.matBitCollectionSubtitle}
             </p>
           </div>
 
@@ -282,23 +284,23 @@ export function MaterialsView({
               <div className="space-y-4">
                 <div className="space-y-3 bg-[#0f1115] border border-[#262b36] rounded-lg p-3.5">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-medium text-slate-300">Bit Geometry</span>
+                    <span className="text-xs font-medium text-slate-300">{t.matBitGeometry}</span>
                     <span className="text-[11px] font-mono tabular-nums text-slate-400 truncate">
                       {bitSpec.shape === 'vbit'
-                        ? `${bitSpec.angleDeg}° V-Bit · ${calcTool.diameterMm} mm`
-                        : `${bitSpec.shape === 'round' ? 'Round' : 'Square'} · ${calcTool.diameterMm} mm · ${bitSpec.flutes}F`}
+                        ? `${bitSpec.angleDeg}° ${t.matShapeVbit} · ${calcTool.diameterMm} mm`
+                        : `${bitSpec.shape === 'round' ? t.matShapeRound : t.matShapeSquare} · ${calcTool.diameterMm} mm · ${bitSpec.flutes}F`}
                     </span>
                   </div>
 
                   {/* Shape selector */}
                   <div>
-                    <label className="block text-[11px] text-slate-400 mb-1">Tip Shape</label>
+                    <label className="block text-[11px] text-slate-400 mb-1">{t.matTipShape}</label>
                     <div className="grid grid-cols-3 gap-1 bg-[#161920] border border-[#262b36] rounded-md p-0.5">
                       {(
                         [
-                          { id: 'square', label: 'Square' },
-                          { id: 'round', label: 'Round' },
-                          { id: 'vbit', label: 'V-Bit' },
+                          { id: 'square', label: t.matShapeSquare },
+                          { id: 'round', label: t.matShapeRound },
+                          { id: 'vbit', label: t.matShapeVbit },
                         ] as const
                       ).map((opt) => (
                         <button
@@ -323,7 +325,7 @@ export function MaterialsView({
                     <div className="col-span-8">
                       <div className="flex items-center justify-between mb-1">
                         <label htmlFor="bit-diam-input" className="text-[11px] text-slate-400">
-                          Diameter {bitSpec.unit === 'in' ? `(= ${calcTool.diameterMm} mm)` : `(${(calcTool.diameterMm / 25.4).toFixed(3)}")`}
+                          {t.matDiameter} {bitSpec.unit === 'in' ? `(= ${calcTool.diameterMm} mm)` : `(${(calcTool.diameterMm / 25.4).toFixed(3)}")`}
                         </label>
                         <div className="flex items-center bg-[#161920] border border-[#262b36] rounded p-0.5 text-[10px] font-mono">
                           <button
@@ -364,7 +366,7 @@ export function MaterialsView({
                       {bitSpec.shape === 'vbit' ? (
                         <>
                           <label className="block text-[11px] text-slate-400 mb-1">
-                            Angle (°)
+                            {t.matAngle}
                           </label>
                           <NumericInput
                             min={10}
@@ -383,7 +385,7 @@ export function MaterialsView({
                       ) : (
                         <>
                           <label htmlFor="bit-flutes-select" className="block text-[11px] text-slate-400 mb-1">
-                            Flutes
+                            {t.matFlutes}
                           </label>
                           <select
                             id="bit-flutes-select"
@@ -391,10 +393,10 @@ export function MaterialsView({
                             onChange={(e) => setBitSpec((prev) => ({ ...prev, flutes: Number(e.target.value) }))}
                             className="w-full bg-[#161920] border border-[#262b36] focus:border-amber-500 focus:outline-none rounded-md px-2 py-1.5 text-xs font-mono text-slate-100"
                           >
-                            <option value={1}>1 flute</option>
-                            <option value={2}>2 flutes</option>
-                            <option value={3}>3 flutes</option>
-                            <option value={4}>4 flutes</option>
+                            <option value={1}>1F</option>
+                            <option value={2}>2F</option>
+                            <option value={3}>3F</option>
+                            <option value={4}>4F</option>
                           </select>
                         </>
                       )}
@@ -437,13 +439,13 @@ export function MaterialsView({
                   {/* Cutter flute type (Square flat endmills) */}
                   {bitSpec.shape === 'square' && (
                     <div className="pt-2 border-t border-[#262b36]">
-                      <label className="block text-[11px] text-slate-400 mb-1">Cutter Type</label>
+                      <label className="block text-[11px] text-slate-400 mb-1">{t.matCutterType}</label>
                       <div className="grid grid-cols-3 gap-1 bg-[#161920] border border-[#262b36] rounded-md p-0.5">
                         {(
                           [
-                            { id: 'upcut', label: 'Up-cut' },
-                            { id: 'downcut', label: 'Down-cut' },
-                            { id: 'straight', label: 'Straight' },
+                            { id: 'upcut', label: t.matUpcut },
+                            { id: 'downcut', label: t.matDowncut },
+                            { id: 'straight', label: t.matStraight },
                           ] as const
                         ).map((opt) => (
                           <button
@@ -487,7 +489,7 @@ export function MaterialsView({
                   {/* Add configured bit button */}
                   <div className="pt-2 border-t border-[#262b36] flex items-center justify-between gap-2">
                     <span className="text-[11px] text-slate-500">
-                      {matchingSaved ? 'Saved in My Collection' : 'Save this configuration'}
+                      {matchingSaved ? t.matSavedInCollection : t.matSaveThisConfig}
                     </span>
                     <button
                       type="button"
@@ -500,7 +502,7 @@ export function MaterialsView({
                       }`}
                     >
                       <Plus className={`w-3.5 h-3.5 shrink-0 ${matchingSaved ? 'text-slate-500' : 'text-amber-400'}`} />
-                      {matchingSaved ? 'Already in Collection' : 'Add to My Collection'}
+                      {matchingSaved ? t.matAlreadyInCollection : t.matAddToCollection}
                     </button>
                   </div>
                 </div>
@@ -509,19 +511,19 @@ export function MaterialsView({
                 <div className="space-y-2">
                   <div className="flex items-center justify-between">
                     <h2 className="text-xs font-medium text-slate-300">
-                      My Collection ({myCollectionBits.length})
+                      {t.matMyCollection} ({myCollectionBits.length})
                     </h2>
                     {myCollectionBits.length > 0 && (
-                      <span className="text-[11px] text-slate-500">Click a row to load</span>
+                      <span className="text-[11px] text-slate-500">{t.matClickRowToLoad}</span>
                     )}
                   </div>
                   <div className="bg-[#0f1115] border border-[#262b36] rounded-lg overflow-hidden">
                     <table className="w-full text-left border-collapse">
                       <thead>
                         <tr className="border-b border-[#262b36] text-[11px] text-slate-400 font-medium">
-                          <th className="py-2 px-3">Bit</th>
-                          <th className="py-2 px-2.5 text-right">Diameter</th>
-                          <th className="py-2 px-2.5 text-right">Details</th>
+                          <th className="py-2 px-3">{t.matBitCol}</th>
+                          <th className="py-2 px-2.5 text-right">{t.matDiameter}</th>
+                          <th className="py-2 px-2.5 text-right">{t.matDetailsCol}</th>
                           <th className="py-2 px-3 w-10 text-right" aria-label="Actions" />
                         </tr>
                       </thead>
@@ -529,7 +531,7 @@ export function MaterialsView({
                         {myCollectionBits.length === 0 ? (
                           <tr>
                             <td colSpan={4} className="py-5 px-3 text-center text-[11px] text-slate-500">
-                              No bits saved yet. Configure a bit above and click &ldquo;Add to My Collection&rdquo;.
+                              {t.matNoBitsYet}
                             </td>
                           </tr>
                         ) : (
@@ -613,31 +615,31 @@ export function MaterialsView({
             </div>
             <div className="grid grid-cols-2 gap-4">
               <div>
-                <div className="text-[11px] text-slate-400">Recommended Feed</div>
+                <div className="text-[11px] text-slate-400">{t.matRecommendedFeed}</div>
                 <div className="text-2xl font-semibold font-mono tabular-nums text-slate-100 mt-0.5">
                   {calc.effectiveFeedMmMin.toLocaleString()}
                   <span className="text-xs font-normal text-slate-400 ml-1">mm/min</span>
                 </div>
               </div>
               <div>
-                <div className="text-[11px] text-slate-400">Plunge / Stepdown</div>
+                <div className="text-[11px] text-slate-400">{t.matPlungeStepdown}</div>
                 <div className="text-2xl font-semibold font-mono tabular-nums text-slate-100 mt-0.5">
                   {calc.recommendedStepdownMm}
                   <span className="text-xs font-normal text-slate-400 ml-1">mm/pass</span>
                 </div>
                 <div className="text-[11px] font-mono text-slate-400 mt-0.5">
-                  Plunge {calc.recommendedPlungeMmMin} mm/min
+                  {calc.recommendedPlungeMmMin} mm/min
                 </div>
               </div>
             </div>
 
             <div className="grid grid-cols-2 gap-3 pt-2 border-t border-[#262b36] text-xs font-mono tabular-nums">
               <div>
-                <span className="text-slate-500 block font-sans text-[11px]">Effective Chip Load</span>
+                <span className="text-slate-500 block font-sans text-[11px]">{t.matEffectiveChipLoad}</span>
                 <span className="text-slate-200">{calc.effectiveChipLoadMm} mm/tooth</span>
               </div>
               <div>
-                <span className="text-slate-500 block font-sans text-[11px]">Surface Speed</span>
+                <span className="text-slate-500 block font-sans text-[11px]">{t.matSurfaceSpeed}</span>
                 <span className="text-slate-200">{calc.surfaceSpeedMMin} m/min</span>
               </div>
             </div>
@@ -685,9 +687,9 @@ export function MaterialsView({
         <div className="lg:col-span-7 space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h2 className="text-lg font-semibold text-slate-100">Material Preset Library</h2>
+              <h2 className="text-lg font-semibold text-slate-100">{t.matLibraryTitle}</h2>
               <p className="text-xs text-slate-400 mt-0.5">
-                {materials.length} presets calibrated for rail-free belt routing, 10W diode laser, and pen plotting.
+                {materials.length} {t.matLibrarySubtitleSuffix}
               </p>
             </div>
             <div className="flex items-center gap-2">
@@ -697,7 +699,7 @@ export function MaterialsView({
                   onClick={() => setSpeedDisplayMode((m) => (m === 'rpm' ? 'dial' : 'rpm'))}
                   className="px-3 py-2 bg-[#161920] hover:bg-[#1f2430] border border-[#262b36] text-amber-400 text-xs font-medium rounded-md transition-colors whitespace-nowrap"
                 >
-                  {speedDisplayMode === 'rpm' ? 'Show Makita Dial' : 'Show RPM'}
+                  {speedDisplayMode === 'rpm' ? t.matShowDial : t.matShowRpm}
                 </button>
               )}
               <button
@@ -705,7 +707,7 @@ export function MaterialsView({
                 className="px-3.5 py-2 bg-[#1f2430] hover:bg-[#2a3140] text-slate-100 text-xs font-medium rounded-md flex items-center gap-1.5 transition-colors whitespace-nowrap"
               >
                 <Plus className="w-3.5 h-3.5 text-amber-400" />
-                New Custom Preset
+                {t.matNewCustomPreset}
               </button>
             </div>
           </div>
@@ -715,9 +717,9 @@ export function MaterialsView({
             <div className="inline-flex items-center gap-1 bg-[#161920] border border-[#262b36] rounded-lg p-1">
               {(
                 [
-                  { id: 'route', label: 'CNC Route', icon: EndmillBitIcon },
-                  { id: 'laser', label: `${machine.laserMaxPowerW}W Laser`, icon: Flame },
-                  { id: 'draw', label: 'Pen Plot', icon: PenTool },
+                  { id: 'route', label: t.opCncRoute, icon: EndmillBitIcon },
+                  { id: 'laser', label: `${machine.laserMaxPowerW}W ${t.opLaser}`, icon: Flame },
+                  { id: 'draw', label: t.opPenPlot, icon: PenTool },
                 ] as const
               )
                 .filter((tab) =>
@@ -745,8 +747,8 @@ export function MaterialsView({
                 <div className="inline-flex items-center gap-0.5 bg-[#161920] border border-[#262b36] rounded-md p-0.5">
                   {(
                     [
-                      { id: 'engrave', label: 'Engrave' },
-                      { id: 'cut', label: 'Cut' },
+                      { id: 'engrave', label: t.engrave },
+                      { id: 'cut', label: t.cutLabel },
                     ] as const
                   ).map((opt) => (
                     <button
@@ -787,7 +789,7 @@ export function MaterialsView({
             <div className="flex items-start gap-2.5 bg-amber-500/10 border border-amber-500/30 rounded-lg px-3.5 py-2.5 text-xs text-amber-300 leading-relaxed">
               <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
               <span>
-                <strong>Ventilation &amp; Safety:</strong> Never laser PVC or synthetic leather (releases corrosive chlorine gas). Operate in a ventilated area with a carbon extractor and keep Air Assist on for wood, MDF, and leather cuts.
+                <strong>{t.matSafetyTitle}</strong> {t.matSafetyBody}
               </span>
             </div>
           )}
@@ -799,7 +801,7 @@ export function MaterialsView({
             >
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-[11px] text-slate-400 mb-1">Preset name</label>
+                  <label className="block text-[11px] text-slate-400 mb-1">{t.matPresetName}</label>
                   <input
                     required
                     placeholder="e.g. Bamboo Cutting Board"
@@ -809,22 +811,22 @@ export function MaterialsView({
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] text-slate-400 mb-1">Category</label>
+                  <label className="block text-[11px] text-slate-400 mb-1">{t.matCategory}</label>
                   <select
                     value={newCategory}
                     onChange={(e) => setNewCategory(e.target.value as MaterialCategory)}
                     className="w-full bg-[#0f1115] border border-[#262b36] rounded-md px-3 py-1.5 text-xs text-slate-100"
                   >
-                    <option value="wood">Wood</option>
-                    <option value="plastic">Plastic</option>
-                    <option value="metal">Soft Metal</option>
-                    <option value="craft">Craft / Sheet</option>
+                    <option value="wood">{t.matCatWood}</option>
+                    <option value="plastic">{t.matCatPlastic}</option>
+                    <option value="metal">{t.matCatMetal}</option>
+                    <option value="craft">{t.matCatCraft}</option>
                   </select>
                 </div>
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div>
-                  <label className="block text-[11px] text-slate-400 mb-1">Thickness mm</label>
+                  <label className="block text-[11px] text-slate-400 mb-1">{t.matThicknessMm}</label>
                   <NumericInput
                     min={1}
                     decimals={1}
@@ -834,7 +836,7 @@ export function MaterialsView({
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] text-slate-400 mb-1">Chip load mm</label>
+                  <label className="block text-[11px] text-slate-400 mb-1">{t.matChipLoadMm}</label>
                   <NumericInput
                     min={0.01}
                     decimals={3}
@@ -844,7 +846,7 @@ export function MaterialsView({
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] text-slate-400 mb-1">Stepdown mm</label>
+                  <label className="block text-[11px] text-slate-400 mb-1">{t.matStepdownMm}</label>
                   <NumericInput
                     min={0.1}
                     decimals={2}
@@ -871,13 +873,13 @@ export function MaterialsView({
                   onClick={() => setShowAddForm(false)}
                   className="px-3 py-1.5 bg-[#1f2430] hover:bg-[#2a3140] border border-[#323846] rounded-md text-xs font-medium text-slate-200 transition-colors"
                 >
-                  Cancel
+                  {t.cancel}
                 </button>
                 <button
                   type="submit"
                   className="px-4 py-1.5 bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-xs rounded-md"
                 >
-                  Save Preset
+                  {t.matSavePreset}
                 </button>
               </div>
             </form>
@@ -888,7 +890,7 @@ export function MaterialsView({
             <div className="relative flex-1 min-w-[200px]">
               <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
-                placeholder="Search materials…"
+                placeholder={t.matSearchPlaceholder}
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 className="w-full bg-[#161920] border border-[#262b36] rounded-md pl-9 pr-3 py-2 text-xs text-slate-100 focus:border-amber-500 focus:outline-none"
@@ -899,13 +901,21 @@ export function MaterialsView({
                 <button
                   key={cat}
                   onClick={() => setCatFilter(cat)}
-                  className={`px-2.5 py-1.5 text-xs font-medium rounded capitalize transition-colors whitespace-nowrap ${
+                  className={`px-2.5 py-1.5 text-xs font-medium rounded transition-colors whitespace-nowrap ${
                     catFilter === cat
                       ? 'bg-[#262b36] text-amber-400'
                       : 'text-slate-400 hover:text-slate-200'
                   }`}
                 >
-                  {cat}
+                  {cat === 'all'
+                    ? t.all
+                    : cat === 'craft'
+                    ? t.matCatCraft
+                    : cat === 'metal'
+                    ? t.matCatMetal
+                    : cat === 'plastic'
+                    ? t.matCatPlastic
+                    : t.matCatWood}
                 </button>
               ))}
             </div>
@@ -916,27 +926,27 @@ export function MaterialsView({
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-b border-[#262b36] text-[11px] text-slate-400 font-medium">
-                  <th className="py-2.5 px-4">Material</th>
+                  <th className="py-2.5 px-4">{t.matMaterialCol}</th>
                   {libraryOp === 'route' && (
                     <>
-                      <th className="py-2.5 px-3 text-right">DOC</th>
-                      <th className="py-2.5 px-3 text-right">Chip load</th>
+                      <th className="py-2.5 px-3 text-right">{t.matDocCol}</th>
+                      <th className="py-2.5 px-3 text-right">{t.matChipLoadCol}</th>
                       <th className="py-2.5 px-3 text-right">
-                        {speedDisplayMode === 'rpm' ? 'RPM Range' : 'Makita Dial'}
+                        {speedDisplayMode === 'rpm' ? t.matRpmRangeCol : t.matMakitaDialCol}
                       </th>
                     </>
                   )}
                   {libraryOp === 'laser' && (
                     <>
                       <th className="py-2.5 px-3 text-right">
-                        Engrave ({laserEngraveStyle.charAt(0).toUpperCase() + laserEngraveStyle.slice(1)})
+                        {t.engrave} ({laserEngraveStyle.charAt(0).toUpperCase() + laserEngraveStyle.slice(1)})
                       </th>
-                      <th className="py-2.5 px-3 text-right">Cut (ref)</th>
-                      <th className="py-2.5 px-3 text-right">Air ({laserTask === 'engrave' ? 'Engrave' : 'Cut'})</th>
+                      <th className="py-2.5 px-3 text-right">{t.cutLabel} (ref)</th>
+                      <th className="py-2.5 px-3 text-right">{t.airAssist} ({laserTask === 'engrave' ? t.engrave : t.cutLabel})</th>
                     </>
                   )}
                   {libraryOp === 'draw' && (
-                    <th className="py-2.5 px-4 text-right">Plot Feed</th>
+                    <th className="py-2.5 px-4 text-right">{t.matPlotFeedCol}</th>
                   )}
                 </tr>
               </thead>

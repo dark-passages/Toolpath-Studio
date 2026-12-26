@@ -5,6 +5,7 @@ import {
   Check,
   Contrast,
   Copy,
+  Download,
   Flame,
   Gauge,
   Grid3x3,
@@ -16,6 +17,7 @@ import {
   Square,
   Trash2,
 } from 'lucide-react';
+import { useI18n } from '../i18n/LanguageContext';
 import type {
   CutSide,
   FeedsCalculationResult,
@@ -96,6 +98,7 @@ interface InspectorPanelProps {
   onRemoveImageLayer?: () => void;
   onCenterImageOnVector?: () => void;
   onUpdateSettings?: (patch: Partial<ToolpathSettings>) => void;
+  onExportGCode?: () => void;
 }
 
 function getSharedValue<T>(items: ParsedSvgPath[], getter: (p: ParsedSvgPath) => T): T | 'mixed' | undefined {
@@ -126,7 +129,9 @@ export function InspectorPanel({
   onRemoveImageLayer,
   onCenterImageOnVector,
   onUpdateSettings,
+  onExportGCode,
 }: InspectorPanelProps) {
+  const { t } = useI18n();
   const [internalSubTab, setInternalSubTab] = useState<'setup' | 'gcode'>('setup');
   const subTab = activeSubTab ?? internalSubTab;
   const setSubTab = onSubTabChange ?? setInternalSubTab;
@@ -257,7 +262,7 @@ export function InspectorPanel({
             }`}
           >
             <Sliders className="w-3.5 h-3.5" />
-            Path Setup
+            {t.pathSetupTab}
           </button>
           <button
             type="button"
@@ -268,7 +273,7 @@ export function InspectorPanel({
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
-            G-Code ({toolpath.lines.length})
+            {t.gCodeTab} ({toolpath.lines.length})
           </button>
         </div>
       </div>
@@ -285,7 +290,7 @@ export function InspectorPanel({
               className="flex items-center gap-1 text-amber-400 hover:text-amber-300 font-medium"
             >
               {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-              {copied ? 'Copied' : 'Copy'}
+              {copied ? t.copied : t.copy}
             </button>
           </div>
           <pre className="flex-1 min-h-0 overflow-auto p-3 text-[11px] leading-relaxed font-mono text-slate-300 bg-[#0d0f13]">
@@ -310,10 +315,22 @@ export function InspectorPanel({
             ))}
             {toolpath.lines.length > 600 && (
               <div className="pt-2 text-slate-500 italic">
-                … {toolpath.lines.length - 600} more lines included in exported file.
+                … {toolpath.lines.length - 600} {t.moreLinesSuffix}
               </div>
             )}
           </pre>
+          {onExportGCode && (
+            <div className="shrink-0 p-3 border-t border-[#262b36] bg-[#161920]">
+              <button
+                type="button"
+                onClick={onExportGCode}
+                className="w-full px-3 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-xs rounded-md flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
+              >
+                <Download className="w-3.5 h-3.5 shrink-0" />
+                {t.exportGCode}
+              </button>
+            </div>
+          )}
         </div>
       ) : (
         <div className="flex-1 min-h-0 overflow-y-auto p-2.5 space-y-3">
@@ -333,7 +350,7 @@ export function InspectorPanel({
                     <span className="truncate">
                       {selectedPaths.length === 1
                         ? selectedPaths[0].label
-                        : `${selectedPaths.length} paths selected`}
+                        : `${selectedPaths.length} ${t.pathsSelectedSuffix}`}
                     </span>
                   </h3>
                 </div>
@@ -343,7 +360,7 @@ export function InspectorPanel({
                     onClick={onClearSelection}
                     className="px-2 py-0.5 text-[11px] text-slate-200 hover:text-white rounded border border-[#323846] bg-[#161920] hover:bg-[#1f2430] transition-colors"
                   >
-                    Done
+                    {t.done}
                   </button>
                 </div>
               </div>
@@ -354,8 +371,8 @@ export function InspectorPanel({
                     settings.operation !== 'draw' ? 'border-b border-[#262b36]' : ''
                   }`}
                 >
-                  <div>Type: <span className="text-slate-200">{selectedPaths[0].isClosed ? 'Closed' : 'Open'}</span></div>
-                  <div>Len: <span className="text-slate-200">{selectedPaths[0].lengthMm.toFixed(1)} mm</span></div>
+                  <div>{t.typeLabel}: <span className="text-slate-200">{selectedPaths[0].isClosed ? t.closed : t.open}</span></div>
+                  <div>{t.lenLabel}: <span className="text-slate-200">{selectedPaths[0].lengthMm.toFixed(1)} mm</span></div>
                   <div>W: <span className="text-slate-200">{selectedPaths[0].bounds.width.toFixed(1)} mm</span></div>
                   <div>H: <span className="text-slate-200">{selectedPaths[0].bounds.height.toFixed(1)} mm</span></div>
                 </div>
@@ -368,11 +385,11 @@ export function InspectorPanel({
                   {anySelectedClosed ? (
                     <div>
                       <span className="block text-[10px] text-slate-400 mb-1">
-                        Cut side{' '}
+                        {t.cutSide}{' '}
                         {selCutSide === 'mixed' ? (
-                          <span className="text-amber-400">(mixed)</span>
+                          <span className="text-amber-400">({t.mixed})</span>
                         ) : selCutSide === undefined ? (
-                          <span className="text-slate-500">(default)</span>
+                          <span className="text-slate-500">({t.defaultLabel})</span>
                         ) : null}
                       </span>
                       <div
@@ -396,12 +413,20 @@ export function InspectorPanel({
                                   : {}),
                               })
                             }
-                            className={`py-1 text-[10px] rounded capitalize transition-colors ${modeToggleBtnClass(
+                            className={`py-1 text-[10px] rounded transition-colors ${modeToggleBtnClass(
                               selCutSide === side,
                               selCutSide === undefined && effectiveCutSide === side
                             )}`}
                           >
-                            {side}
+                            {side === 'outside'
+                              ? t.cutOutside
+                              : side === 'inside'
+                              ? t.cutInside
+                              : side === 'on'
+                              ? t.cutOn
+                              : side === 'pocket'
+                              ? t.cutPocket
+                              : t.cutCenter}
                           </button>
                         ))}
                       </div>
@@ -413,20 +438,20 @@ export function InspectorPanel({
                     </div>
                   ) : (
                     <p className="text-[10px] text-slate-400">
-                      Open paths cut directly along the line (on-path).
+                      {t.openPathsOnPathHint}
                     </p>
                   )}
 
                   <div className="grid grid-cols-2 gap-2">
                     <div>
                       <label className="block text-[10px] text-slate-400 mb-1">
-                        Depth mm {selDepth === 'mixed' ? '(mixed)' : ''}
+                        {t.depthMm} {selDepth === 'mixed' ? `(${t.mixed})` : ''}
                       </label>
                       <NumericInput
                         min={0.1}
                         max={machine.maxZTravel}
                         decimals={2}
-                        placeholder={selDepth === 'mixed' ? 'Mixed' : undefined}
+                        placeholder={selDepth === 'mixed' ? t.mixed : undefined}
                         value={selDepth === 'mixed' ? undefined : (selDepth ?? settings.totalDepthMm)}
                         onCommit={(val) => onUpdateSelectedPaths({ overrideTotalDepthMm: val })}
                         className="w-full bg-[#161920] border border-[#323846] placeholder:text-slate-400 focus:border-amber-500 focus:outline-none rounded px-2 py-1 text-xs font-mono tabular-nums text-slate-100"
@@ -435,7 +460,7 @@ export function InspectorPanel({
                     <div>
                       <div className="flex items-center justify-between gap-1 mb-1">
                         <label className="block text-[10px] text-slate-400">
-                          Max pass mm {selStepdown === 'mixed' ? '(mixed)' : ''}
+                          {t.maxPassMm} {selStepdown === 'mixed' ? `(${t.mixed})` : ''}
                         </label>
                         {(() => {
                           const recStep = feedsCalc?.recommendedStepdownMm;
@@ -464,7 +489,7 @@ export function InspectorPanel({
                         min={0.1}
                         max={15}
                         decimals={2}
-                        placeholder={selStepdown === 'mixed' ? 'Mixed' : undefined}
+                        placeholder={selStepdown === 'mixed' ? t.mixed : undefined}
                         value={selStepdown === 'mixed' ? undefined : (selStepdown ?? settings.depthPerPassMm)}
                         onCommit={(val) => onUpdateSelectedPaths({ overrideDepthPerPassMm: val })}
                         className="w-full bg-[#161920] border border-[#323846] placeholder:text-slate-400 focus:border-amber-500 focus:outline-none rounded px-2 py-1 text-xs font-mono tabular-nums text-slate-100"
@@ -478,7 +503,7 @@ export function InspectorPanel({
                     const perPass = effDepth / passes;
                     return (
                       <p className="text-[10px] text-slate-400 font-mono tabular-nums -mt-1">
-                        {passes} {passes === 1 ? 'pass' : 'passes'} × {perPass.toFixed(2)} mm
+                        {passes} {passes === 1 ? t.passSingular : t.passPlural} × {perPass.toFixed(2)} mm
                       </p>
                     );
                   })()}
@@ -487,11 +512,11 @@ export function InspectorPanel({
                     <div className="space-y-2">
                       <div className="flex items-center justify-between gap-2">
                         <label className="text-[11px] text-slate-300">
-                          Holding tabs{' '}
+                          {t.holdingTabs}{' '}
                           {selTabs === 'mixed' ? (
-                            <span className="text-amber-400">(mixed)</span>
+                            <span className="text-amber-400">({t.mixed})</span>
                           ) : selTabs === undefined ? (
-                            <span className="text-slate-500">(default)</span>
+                            <span className="text-slate-500">({t.defaultLabel})</span>
                           ) : null}
                         </label>
                         <div className="flex items-center gap-1 bg-[#161920] border border-[#323846] rounded p-0.5 text-[10px]">
@@ -503,7 +528,7 @@ export function InspectorPanel({
                               selTabs === undefined && effectiveTabsEnabled
                             )}`}
                           >
-                            On
+                            {t.on}
                           </button>
                           <button
                             type="button"
@@ -513,7 +538,7 @@ export function InspectorPanel({
                               selTabs === undefined && !effectiveTabsEnabled
                             )}`}
                           >
-                            Off
+                            {t.off}
                           </button>
                         </div>
                       </div>
@@ -521,13 +546,13 @@ export function InspectorPanel({
                         <div className="grid grid-cols-3 gap-1.5">
                           <div>
                             <label className="block text-[10px] text-slate-500 mb-0.5">
-                              Count {selTabCount === 'mixed' ? '*' : ''}
+                              {t.tabCount} {selTabCount === 'mixed' ? '*' : ''}
                             </label>
                             <NumericInput
                               min={1}
                               max={12}
                               integer
-                              placeholder={selTabCount === 'mixed' ? 'Mix' : undefined}
+                              placeholder={selTabCount === 'mixed' ? t.mixed : undefined}
                               value={selTabCount === 'mixed' ? undefined : (selTabCount ?? settings.tabCount)}
                               onCommit={(val) => onUpdateSelectedPaths({ overrideTabCount: val })}
                               className="w-full bg-[#161920] border border-[#323846] placeholder:text-slate-400 focus:border-amber-500 focus:outline-none rounded px-1.5 py-1 text-[11px] font-mono tabular-nums text-slate-100"
@@ -535,13 +560,13 @@ export function InspectorPanel({
                           </div>
                           <div>
                             <label className="block text-[10px] text-slate-500 mb-0.5">
-                              Width {selTabWidth === 'mixed' ? '*' : ''}
+                              {t.tabWidth} {selTabWidth === 'mixed' ? '*' : ''}
                             </label>
                             <NumericInput
                               min={2}
                               max={20}
                               decimals={1}
-                              placeholder={selTabWidth === 'mixed' ? 'Mix' : undefined}
+                              placeholder={selTabWidth === 'mixed' ? t.mixed : undefined}
                               value={selTabWidth === 'mixed' ? undefined : (selTabWidth ?? settings.tabWidthMm)}
                               onCommit={(val) => onUpdateSelectedPaths({ overrideTabWidthMm: val })}
                               className="w-full bg-[#161920] border border-[#323846] placeholder:text-slate-400 focus:border-amber-500 focus:outline-none rounded px-1.5 py-1 text-[11px] font-mono tabular-nums text-slate-100"
@@ -549,13 +574,13 @@ export function InspectorPanel({
                           </div>
                           <div>
                             <label className="block text-[10px] text-slate-500 mb-0.5">
-                              Height {selTabHeight === 'mixed' ? '*' : ''}
+                              {t.tabHeight} {selTabHeight === 'mixed' ? '*' : ''}
                             </label>
                             <NumericInput
                               min={0.5}
                               max={6}
                               decimals={1}
-                              placeholder={selTabHeight === 'mixed' ? 'Mix' : undefined}
+                              placeholder={selTabHeight === 'mixed' ? t.mixed : undefined}
                               value={selTabHeight === 'mixed' ? undefined : (selTabHeight ?? settings.tabHeightMm)}
                               onCommit={(val) => onUpdateSelectedPaths({ overrideTabHeightMm: val })}
                               className="w-full bg-[#161920] border border-[#323846] placeholder:text-slate-400 focus:border-amber-500 focus:outline-none rounded px-1.5 py-1 text-[11px] font-mono tabular-nums text-slate-100"
@@ -568,11 +593,11 @@ export function InspectorPanel({
 
                   <div className="flex items-center justify-between gap-2">
                     <label className="text-[11px] text-slate-300">
-                      Sloped ramp entry{' '}
+                      {t.slopedRampEntry}{' '}
                       {selRampEntry === 'mixed' ? (
-                        <span className="text-amber-400">(mixed)</span>
+                        <span className="text-amber-400">({t.mixed})</span>
                       ) : selRampEntry === undefined ? (
-                        <span className="text-slate-500">(default)</span>
+                        <span className="text-slate-500">({t.defaultLabel})</span>
                       ) : null}
                     </label>
                     <div className="flex items-center gap-1 bg-[#161920] border border-[#323846] rounded p-0.5 text-[10px]">
@@ -584,7 +609,7 @@ export function InspectorPanel({
                           selRampEntry === undefined && effectiveRampEnabled
                         )}`}
                       >
-                        On
+                        {t.on}
                       </button>
                       <button
                         type="button"
@@ -594,7 +619,7 @@ export function InspectorPanel({
                           selRampEntry === undefined && !effectiveRampEnabled
                         )}`}
                       >
-                        Off
+                        {t.off}
                       </button>
                     </div>
                   </div>
@@ -641,11 +666,11 @@ export function InspectorPanel({
                 <div className="space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[11px] font-medium text-slate-300">
-                      Laser Mode{' '}
+                      {t.laserMode}{' '}
                       {selLaserTask === 'mixed' ? (
-                        <span className="text-amber-400 font-normal">(mixed)</span>
+                        <span className="text-amber-400 font-normal">({t.mixed})</span>
                       ) : selLaserTask === undefined ? (
-                        <span className="text-slate-500 font-normal">(default)</span>
+                        <span className="text-slate-500 font-normal">({t.defaultLabel})</span>
                       ) : null}
                     </span>
                     {activeMaterial && activeLaserRec && !activeLaserRec.isUnsupported && (
@@ -675,7 +700,7 @@ export function InspectorPanel({
                         className="px-2 py-0.5 rounded border border-[#323846] bg-[#161920] hover:bg-[#1f2430] text-[10px] font-medium text-amber-400 flex items-center gap-1 transition-colors whitespace-nowrap"
                       >
                         <Calculator className="w-3 h-3" />
-                        {effectiveLaserTask === 'engrave' ? 'Calc engrave' : 'Calc cut'}
+                        {effectiveLaserTask === 'engrave' ? t.calcEngrave : t.calcCut}
                       </button>
                     )}
                   </div>
@@ -689,7 +714,7 @@ export function InspectorPanel({
                         selLaserTask === undefined && effectiveLaserTask === 'engrave'
                       )}`}
                     >
-                      Engrave
+                      {t.engrave}
                     </button>
                     <button
                       type="button"
@@ -709,18 +734,18 @@ export function InspectorPanel({
                             )
                       }`}
                     >
-                      Cut Through
+                      {t.cutThrough}
                     </button>
                   </div>
 
                   {effectiveLaserTask === 'engrave' && (
                     <div>
                       <span className="block text-[10px] text-slate-400 mb-1">
-                        Finish{' '}
+                        {t.finishLabel}{' '}
                         {selLaserStyle === 'mixed' ? (
-                          <span className="text-amber-400">(mixed)</span>
+                          <span className="text-amber-400">({t.mixed})</span>
                         ) : selLaserStyle === undefined ? (
-                          <span className="text-slate-500">(default)</span>
+                          <span className="text-slate-500">({t.defaultLabel})</span>
                         ) : null}
                       </span>
                       <div className="grid grid-cols-3 gap-1 bg-[#161920] border border-[#323846] rounded p-0.5 text-[10px]">
@@ -756,12 +781,12 @@ export function InspectorPanel({
                   <div>
                     <div className="flex items-center justify-between gap-1 text-[11px] mb-0.5">
                       <span className="text-slate-400">
-                        Power {selLaserPower === 'mixed' ? '(mixed)' : selLaserPower === undefined ? '(default)' : ''}
+                        {t.powerLabel} {selLaserPower === 'mixed' ? `(${t.mixed})` : selLaserPower === undefined ? `(${t.defaultLabel})` : ''}
                       </span>
                       <div className="flex items-center gap-1.5">
                         <span className="font-mono text-amber-400 tabular-nums">
                           {selLaserPower === 'mixed'
-                            ? 'Mixed'
+                            ? t.mixed
                             : `${activeLaserPower}% (${((activeLaserPower / 100) * machine.laserMaxPowerW).toFixed(1)} W)`}
                         </span>
                         {activeLaserRec &&
@@ -804,7 +829,7 @@ export function InspectorPanel({
                     <div>
                       <div className="flex items-center justify-between gap-1 mb-1">
                         <label className="block text-[10px] text-slate-400">
-                          Passes {selLaserPasses === 'mixed' ? '(mixed)' : ''}
+                          {t.passesLabel} {selLaserPasses === 'mixed' ? `(${t.mixed})` : ''}
                         </label>
                         {activeLaserRec &&
                           !activeLaserRec.isUnsupported &&
@@ -832,7 +857,7 @@ export function InspectorPanel({
                         min={1}
                         max={12}
                         integer
-                        placeholder={selLaserPasses === 'mixed' ? 'Mixed' : undefined}
+                        placeholder={selLaserPasses === 'mixed' ? t.mixed : undefined}
                         value={selLaserPasses === 'mixed' ? undefined : (selLaserPasses ?? settings.laserPasses)}
                         onCommit={(val) => onUpdateSelectedPaths({ overrideLaserPasses: val })}
                         className="w-full bg-[#161920] border border-[#323846] placeholder:text-slate-400 focus:border-amber-500 focus:outline-none rounded px-2 py-1 text-xs font-mono tabular-nums text-slate-100"
@@ -840,11 +865,11 @@ export function InspectorPanel({
                     </div>
                     <div>
                       <label className="block text-[10px] text-slate-400 mb-1">
-                        Color → power{' '}
+                        {t.colorToPower}{' '}
                         {selLaserColorMap === 'mixed'
-                          ? '(mixed)'
+                          ? `(${t.mixed})`
                           : selLaserColorMap === undefined
-                          ? '(default)'
+                          ? `(${t.defaultLabel})`
                           : ''}
                       </label>
                       <div className="flex items-center gap-1 bg-[#161920] border border-[#323846] rounded p-0.5 text-[10px] h-[26px]">
@@ -856,7 +881,7 @@ export function InspectorPanel({
                             selLaserColorMap === undefined && effectiveLaserColorMap
                           )}`}
                         >
-                          On
+                          {t.on}
                         </button>
                         <button
                           type="button"
@@ -866,7 +891,7 @@ export function InspectorPanel({
                             selLaserColorMap === undefined && !effectiveLaserColorMap
                           )}`}
                         >
-                          Off
+                          {t.off}
                         </button>
                       </div>
                     </div>
@@ -891,7 +916,7 @@ export function InspectorPanel({
                   <div className="pt-2 border-t border-[#262b36] space-y-2">
                     {onUpdateSettings && (
                       <div>
-                        <span className="block text-[10px] text-slate-400 mb-1">Power Mode</span>
+                        <span className="block text-[10px] text-slate-400 mb-1">{t.powerMode}</span>
                         <div className="grid grid-cols-2 gap-1 bg-[#161920] border border-[#323846] rounded p-0.5 text-[10px]">
                           <button
                             type="button"
@@ -903,7 +928,7 @@ export function InspectorPanel({
                                 : 'text-slate-400 hover:text-slate-200'
                             }`}
                           >
-                            M03 Constant
+                            {t.m03Constant}
                           </button>
                           <button
                             type="button"
@@ -915,7 +940,7 @@ export function InspectorPanel({
                                 : 'text-slate-400 hover:text-slate-200'
                             }`}
                           >
-                            M4 Dynamic
+                            {t.m4Dynamic}
                           </button>
                         </div>
                       </div>
@@ -936,17 +961,17 @@ export function InspectorPanel({
                     <div className="px-3 py-2 bg-[#1c2029] border-b border-[#262b36] flex items-center justify-between gap-2">
                       <h3 className="text-xs font-semibold text-slate-100 flex items-center gap-1.5">
                         <Square className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                        Outline
+                        {t.outlineSection}
                       </h3>
                     </div>
                     <div className="p-3">
                       <div className="flex items-center justify-between gap-2">
                         <label className="text-[11px] text-slate-300">
-                          Draw outline{' '}
+                          {t.drawOutline}{' '}
                           {selDrawOutline === 'mixed' ? (
-                            <span className="text-amber-400">(mixed)</span>
+                            <span className="text-amber-400">({t.mixed})</span>
                           ) : selDrawOutline === undefined ? (
-                            <span className="text-slate-500">(default)</span>
+                            <span className="text-slate-500">({t.defaultLabel})</span>
                           ) : null}
                         </label>
                         <div className="flex items-center gap-1 bg-[#161920] border border-[#323846] rounded p-0.5 text-[10px]">
@@ -958,7 +983,7 @@ export function InspectorPanel({
                               selDrawOutline === undefined && effectiveOutlineEnabled
                             )}`}
                           >
-                            On
+                            {t.on}
                           </button>
                           <button
                             type="button"
@@ -968,7 +993,7 @@ export function InspectorPanel({
                               selDrawOutline === undefined && !effectiveOutlineEnabled
                             )}`}
                           >
-                            Off
+                            {t.off}
                           </button>
                         </div>
                       </div>
@@ -981,17 +1006,17 @@ export function InspectorPanel({
                       <div className="px-3 py-2 bg-[#1c2029] border-b border-[#262b36] flex items-center justify-between gap-2">
                         <h3 className="text-xs font-semibold text-slate-100 flex items-center gap-1.5">
                           <Grid3x3 className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                          Hatch
+                          {t.hatchSection}
                         </h3>
                       </div>
                       <div className="p-3 space-y-2.5">
                         <div className="flex items-center justify-between gap-2">
                           <label className="text-[11px] text-slate-300">
-                            Hatch fill closed shapes{' '}
+                            {t.hatchFillClosed}{' '}
                             {selHatch === 'mixed' ? (
-                              <span className="text-amber-400">(mixed)</span>
+                              <span className="text-amber-400">({t.mixed})</span>
                             ) : selHatch === undefined ? (
-                              <span className="text-slate-500">(default)</span>
+                              <span className="text-slate-500">({t.defaultLabel})</span>
                             ) : null}
                           </label>
                           <div className="flex items-center gap-1 bg-[#161920] border border-[#323846] rounded p-0.5 text-[10px]">
@@ -1003,7 +1028,7 @@ export function InspectorPanel({
                                 selHatch === undefined && effectiveHatchEnabled
                               )}`}
                             >
-                              On
+                              {t.on}
                             </button>
                             <button
                               type="button"
@@ -1013,7 +1038,7 @@ export function InspectorPanel({
                                 selHatch === undefined && !effectiveHatchEnabled
                               )}`}
                             >
-                              Off
+                              {t.off}
                             </button>
                           </div>
                         </div>
@@ -1023,13 +1048,13 @@ export function InspectorPanel({
                             <div className="grid grid-cols-2 gap-2">
                               <div>
                                 <label className="block text-[10px] text-slate-400 mb-0.5">
-                                  Spacing (mm) {selHatchSpacing === 'mixed' ? '(mixed)' : ''}
+                                  {t.spacingMm} {selHatchSpacing === 'mixed' ? `(${t.mixed})` : ''}
                                 </label>
                                 <NumericInput
                                   min={0.15}
                                   max={15}
                                   decimals={2}
-                                  placeholder={selHatchSpacing === 'mixed' ? 'Mixed' : undefined}
+                                  placeholder={selHatchSpacing === 'mixed' ? t.mixed : undefined}
                                   value={
                                     selHatchSpacing === 'mixed'
                                       ? undefined
@@ -1043,13 +1068,13 @@ export function InspectorPanel({
                               </div>
                               <div>
                                 <label className="block text-[10px] text-slate-400 mb-0.5">
-                                  Angle (°) {selHatchAngle === 'mixed' ? '(mixed)' : ''}
+                                  {t.angleDeg} {selHatchAngle === 'mixed' ? `(${t.mixed})` : ''}
                                 </label>
                                 <NumericInput
                                   min={0}
                                   max={180}
                                   decimals={1}
-                                  placeholder={selHatchAngle === 'mixed' ? 'Mixed' : undefined}
+                                  placeholder={selHatchAngle === 'mixed' ? t.mixed : undefined}
                                   value={
                                     selHatchAngle === 'mixed'
                                       ? undefined
@@ -1067,17 +1092,17 @@ export function InspectorPanel({
                               <div>
                                 <div className="flex items-center justify-between gap-1 text-[10px] mb-0.5">
                                   <span className="text-slate-400">
-                                    Hatch power{' '}
+                                    {t.hatchPower}{' '}
                                     {selHatchLaserPower === 'mixed'
-                                      ? '(mixed)'
+                                      ? `(${t.mixed})`
                                       : selHatchLaserPower === undefined
-                                      ? '(matches path)'
+                                      ? `(${t.matchesPath})`
                                       : ''}
                                   </span>
                                   <div className="flex items-center gap-1.5">
                                     <span className="font-mono text-amber-400 tabular-nums">
                                       {selHatchLaserPower === 'mixed'
-                                        ? 'Mixed'
+                                        ? t.mixed
                                         : `${activeHatchLaserPower}% (${((activeHatchLaserPower / 100) * machine.laserMaxPowerW).toFixed(1)} W)`}
                                     </span>
                                     {selHatchLaserPower !== undefined && (
@@ -1113,16 +1138,16 @@ export function InspectorPanel({
                               <div>
                                 <div className="flex items-center justify-between gap-1 text-[10px] mb-0.5">
                                   <span className="text-slate-400">
-                                    Hatch pressure{' '}
+                                    {t.hatchPressure}{' '}
                                     {selHatchPenS === 'mixed'
-                                      ? '(mixed)'
+                                      ? `(${t.mixed})`
                                       : selHatchPenS === undefined
-                                      ? '(matches path)'
+                                      ? `(${t.matchesPath})`
                                       : ''}
                                   </span>
                                   <div className="flex items-center gap-1.5">
                                     <span className="font-mono text-amber-400 tabular-nums">
-                                      {selHatchPenS === 'mixed' ? 'Mixed' : `${activeHatchPenS}`}
+                                      {selHatchPenS === 'mixed' ? t.mixed : `${activeHatchPenS}`}
                                     </span>
                                     {selHatchPenS !== undefined && (
                                       <button
@@ -1166,17 +1191,17 @@ export function InspectorPanel({
                       <div className="px-3 py-2 bg-[#1c2029] border-b border-[#262b36] flex items-center justify-between gap-2">
                         <h3 className="text-xs font-semibold text-slate-100 flex items-center gap-1.5">
                           <Contrast className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                          Grayscale
+                          {t.grayscaleSection}
                         </h3>
                       </div>
                       <div className="p-3 space-y-2.5">
                         <div className="flex items-center justify-between gap-2">
                           <label className="text-[11px] text-slate-300">
-                            Grayscale pressure range{' '}
+                            {t.grayscalePressureRange}{' '}
                             {selGrayscale === 'mixed' ? (
-                              <span className="text-amber-400">(mixed)</span>
+                              <span className="text-amber-400">({t.mixed})</span>
                             ) : selGrayscale === undefined ? (
-                              <span className="text-slate-500">(default)</span>
+                              <span className="text-slate-500">({t.defaultLabel})</span>
                             ) : null}
                           </label>
                           <div className="flex items-center gap-1 bg-[#161920] border border-[#323846] rounded p-0.5 text-[10px]">
@@ -1188,7 +1213,7 @@ export function InspectorPanel({
                                 selGrayscale === undefined && effectiveGrayscaleEnabled
                               )}`}
                             >
-                              On
+                              {t.on}
                             </button>
                             <button
                               type="button"
@@ -1198,7 +1223,7 @@ export function InspectorPanel({
                                 selGrayscale === undefined && !effectiveGrayscaleEnabled
                               )}`}
                             >
-                              Off
+                              {t.off}
                             </button>
                           </div>
                         </div>
@@ -1206,9 +1231,9 @@ export function InspectorPanel({
                         {effectiveGrayscaleEnabled && (
                           <div className="space-y-1.5 pt-0.5 text-[10px]">
                             <div className="flex justify-between">
-                              <span className="text-slate-400">Range</span>
+                              <span className="text-slate-400">{t.rangeLabel}</span>
                               <span className="font-mono text-amber-400">
-                                Min {activeGrayMinS} - Max {activeGrayMaxS}
+                                {activeGrayMinS} – {activeGrayMaxS}
                               </span>
                             </div>
                             <input
@@ -1242,8 +1267,8 @@ export function InspectorPanel({
                               className="w-full"
                             />
                             <div className="flex justify-between text-slate-500">
-                              <span>Black → {getColorPenS(activeGrayMinS, activeGrayMaxS, '#000000')}</span>
-                              <span>White → {getColorPenS(activeGrayMinS, activeGrayMaxS, '#ffffff')}</span>
+                              <span>{t.blackLabel} → {getColorPenS(activeGrayMinS, activeGrayMaxS, '#000000')}</span>
+                              <span>{t.whiteLabel} → {getColorPenS(activeGrayMinS, activeGrayMaxS, '#ffffff')}</span>
                             </div>
                           </div>
                         )}
@@ -1258,7 +1283,7 @@ export function InspectorPanel({
                 <div className="px-3 py-2 bg-[#1c2029] border-b border-[#262b36] flex items-center justify-between gap-2">
                   <h3 className="text-xs font-semibold text-slate-100 flex items-center gap-1.5">
                     <Gauge className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                    Feed override
+                    {t.feedOverride}
                   </h3>
                   {(() => {
                     const recFeed =
@@ -1294,13 +1319,13 @@ export function InspectorPanel({
                 </div>
                 <div className="p-3">
                   <label className="block text-[10px] text-slate-400 mb-0.5">
-                    mm/min {selFeed === 'mixed' ? '(mixed)' : `(max ${machine.maxFeedXY})`}
+                    mm/min {selFeed === 'mixed' ? `(${t.mixed})` : `(max ${machine.maxFeedXY})`}
                   </label>
                   <NumericInput
                     min={30}
                     max={machine.maxFeedXY}
                     integer
-                    placeholder={selFeed === 'mixed' ? 'Mixed' : undefined}
+                    placeholder={selFeed === 'mixed' ? t.mixed : undefined}
                     value={
                       selFeed === 'mixed'
                         ? undefined
@@ -1315,9 +1340,9 @@ export function InspectorPanel({
           ) : !(imageLayer && isImageSelected) ? (
             <div className="h-56 flex flex-col items-center justify-center text-center px-4 bg-[#0f1115] border border-dashed border-[#262b36] rounded-lg space-y-2">
               <MousePointerClick className="w-6 h-6 text-slate-500" />
-              <div className="text-xs font-medium text-slate-200">No path selected</div>
+              <div className="text-xs font-medium text-slate-200">{t.noPathSelected}</div>
               <p className="text-[11px] text-slate-400 leading-relaxed">
-                Click a vector path or image in the <span className="text-slate-200 font-medium">Paths</span> tab to edit per-path settings.
+                {t.noPathSelectedHint}
               </p>
             </div>
           ) : null}
@@ -1354,7 +1379,7 @@ export function InspectorPanel({
                         onChange={(e) => onUpdateImageLayer?.({ enabled: e.target.checked })}
                         className="accent-amber-500 w-3.5 h-3.5 rounded"
                       />
-                      On
+                      {t.on}
                     </label>
                     {onRemoveImageLayer && (
                       <button
@@ -1371,14 +1396,14 @@ export function InspectorPanel({
                       onClick={onClearSelection}
                       className="px-2 py-0.5 text-[11px] text-slate-200 hover:text-white rounded border border-[#323846] bg-[#161920] hover:bg-[#1f2430] transition-colors"
                     >
-                      Done
+                      {t.done}
                     </button>
                   </div>
                 </div>
 
                 <div className="p-3 space-y-2.5">
                 <div>
-                  <label className="block text-[10px] text-slate-400 mb-1">Conversion mode</label>
+                  <label className="block text-[10px] text-slate-400 mb-1">{t.conversionMode}</label>
                   <select
                     value={activeOption.id}
                     onChange={(e) =>
@@ -1400,12 +1425,12 @@ export function InspectorPanel({
                   {settings.operation === 'laser' && activeOption.id === 'grayscale' && (
                     settings.laserDynamicPower ? (
                       <p className="text-[10px] text-emerald-400 mt-1.5 leading-snug">
-                        M4 dynamic power active — intensity scales with speed.
+                        {t.m4ActiveHint}
                       </p>
                     ) : (
                       <div className="mt-1.5 flex items-center justify-between gap-2 bg-amber-500/10 border border-amber-500/30 rounded px-2 py-1.5 text-[10px]">
                         <span className="text-amber-300 leading-snug">
-                          Use M4 dynamic power for smoother grayscale.
+                          {t.m4EnableHint}
                         </span>
                         {onUpdateSettings && (
                           <button
@@ -1413,7 +1438,7 @@ export function InspectorPanel({
                             onClick={() => onUpdateSettings({ laserDynamicPower: true })}
                             className="shrink-0 px-2 py-0.5 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold transition-colors"
                           >
-                            Enable M4
+                            {t.enableM4}
                           </button>
                         )}
                       </div>
@@ -1423,7 +1448,7 @@ export function InspectorPanel({
 
                 <div className="grid grid-cols-2 gap-2">
                   <div>
-                    <label className="block text-[10px] text-slate-400 mb-0.5">Step (mm)</label>
+                    <label className="block text-[10px] text-slate-400 mb-0.5">{t.stepMm}</label>
                     <NumericInput
                       min={0.25}
                       max={4}
@@ -1434,7 +1459,7 @@ export function InspectorPanel({
                     />
                   </div>
                   <div>
-                    <label className="block text-[10px] text-slate-400 mb-0.5">Feed (mm/min)</label>
+                    <label className="block text-[10px] text-slate-400 mb-0.5">{t.feedMmMin}</label>
                     <NumericInput
                       min={60}
                       max={machine.maxFeedXY}
@@ -1449,7 +1474,7 @@ export function InspectorPanel({
                 {settings.operation === 'route' && (
                   <div className="grid grid-cols-2 gap-2">
                     <div>
-                      <label className="block text-[10px] text-slate-400 mb-0.5">Min depth (mm)</label>
+                      <label className="block text-[10px] text-slate-400 mb-0.5">{t.minDepthMm}</label>
                       <NumericInput
                         min={0}
                         max={maxDepth}
@@ -1460,7 +1485,7 @@ export function InspectorPanel({
                       />
                     </div>
                     <div>
-                      <label className="block text-[10px] text-slate-400 mb-0.5">Max depth (mm)</label>
+                      <label className="block text-[10px] text-slate-400 mb-0.5">{t.maxDepthMm}</label>
                       <NumericInput
                         min={Math.max(0.1, minDepth)}
                         max={maxAllowedDepth}
@@ -1476,7 +1501,7 @@ export function InspectorPanel({
                 {settings.operation === 'draw' && (
                   <div className="grid grid-cols-2 gap-2">
                     <div>
-                      <label className="block text-[10px] text-slate-400 mb-0.5">Min pressure</label>
+                      <label className="block text-[10px] text-slate-400 mb-0.5">{t.minPressure}</label>
                       <NumericInput
                         min={0}
                         max={maxPressure}
@@ -1487,7 +1512,7 @@ export function InspectorPanel({
                       />
                     </div>
                     <div>
-                      <label className="block text-[10px] text-slate-400 mb-0.5">Max pressure</label>
+                      <label className="block text-[10px] text-slate-400 mb-0.5">{t.maxPressure}</label>
                       <NumericInput
                         min={minPressure}
                         max={255}
@@ -1503,7 +1528,7 @@ export function InspectorPanel({
                 {settings.operation === 'laser' && (
                   <div className="grid grid-cols-2 gap-2">
                     <div>
-                      <label className="block text-[10px] text-slate-400 mb-0.5">Min power (%)</label>
+                      <label className="block text-[10px] text-slate-400 mb-0.5">{t.minPowerPct}</label>
                       <NumericInput
                         min={0}
                         max={maxPower}
@@ -1514,7 +1539,7 @@ export function InspectorPanel({
                       />
                     </div>
                     <div>
-                      <label className="block text-[10px] text-slate-400 mb-0.5">Max power (%)</label>
+                      <label className="block text-[10px] text-slate-400 mb-0.5">{t.maxPowerPct}</label>
                       <NumericInput
                         min={Math.max(5, minPower)}
                         max={100}
@@ -1530,7 +1555,7 @@ export function InspectorPanel({
                 <div className="space-y-1.5">
                   <div>
                     <div className="flex justify-between text-[10px] text-slate-400">
-                      <span>Brightness</span>
+                      <span>{t.brightness}</span>
                       <span className="font-mono tabular-nums">{imageLayer.brightness}</span>
                     </div>
                     <input
@@ -1545,7 +1570,7 @@ export function InspectorPanel({
                   </div>
                   <div>
                     <div className="flex justify-between text-[10px] text-slate-400">
-                      <span>Contrast</span>
+                      <span>{t.contrast}</span>
                       <span className="font-mono tabular-nums">{imageLayer.contrast}</span>
                     </div>
                     <input
@@ -1559,7 +1584,7 @@ export function InspectorPanel({
                     />
                   </div>
                   <label className="flex items-center justify-between text-[11px] text-slate-300 cursor-pointer pt-0.5">
-                    <span>Invert image</span>
+                    <span>{t.invertImage}</span>
                     <input
                       type="checkbox"
                       checked={imageLayer.invert}
@@ -1649,7 +1674,7 @@ export function InspectorPanel({
                     <div className="pt-2 border-t border-[#262b36] space-y-2">
                       <div className="grid grid-cols-3 gap-1.5">
                         <div>
-                          <label className="block text-[10px] text-slate-400 mb-0.5">Width</label>
+                          <label className="block text-[10px] text-slate-400 mb-0.5">{t.width}</label>
                           <NumericInput
                             min={5}
                             decimals={1}
@@ -1659,7 +1684,7 @@ export function InspectorPanel({
                           />
                         </div>
                         <div>
-                          <label className="block text-[10px] text-slate-400 mb-0.5">Height</label>
+                          <label className="block text-[10px] text-slate-400 mb-0.5">{t.height}</label>
                           <NumericInput
                             min={5}
                             decimals={1}
@@ -1669,7 +1694,7 @@ export function InspectorPanel({
                           />
                         </div>
                         <div>
-                          <label className="block text-[10px] text-slate-400 mb-0.5">Scale %</label>
+                          <label className="block text-[10px] text-slate-400 mb-0.5">{t.scalePct}</label>
                           <NumericInput
                             min={5}
                             max={1000}
@@ -1684,7 +1709,7 @@ export function InspectorPanel({
                       <div className="space-y-1.5">
                         <div className="flex items-center justify-between text-[10px] text-slate-400">
                           <span>
-                            {cornerMode ? `Offset from ${originLbl.toLowerCase()} (mm)` : 'Alignment offset (mm)'}
+                            {cornerMode ? `${t.offsetFromPrefix} ${originLbl.toLowerCase()} (mm)` : t.alignmentOffsetMm}
                           </span>
                           {onCenterImageOnVector && (
                             <button
@@ -1693,14 +1718,14 @@ export function InspectorPanel({
                               className="px-1.5 py-0.5 text-[10px] font-medium text-slate-300 bg-[#161920] hover:bg-[#1f2430] border border-[#323846] rounded flex items-center gap-1 transition-colors"
                             >
                               <AlignCenter className="w-2.5 h-2.5 text-amber-400" />
-                              Center
+                              {t.center}
                             </button>
                           )}
                         </div>
                         <div className="grid grid-cols-2 gap-1.5">
                           <div>
                             <label className="block text-[10px] text-slate-500 mb-0.5">
-                              Offset X <span className="font-mono text-[9px] text-slate-600">({minX}…{maxX})</span>
+                              {t.offsetX} <span className="font-mono text-[9px] text-slate-600">({minX}…{maxX})</span>
                             </label>
                             <NumericInput
                               min={minX}
@@ -1729,7 +1754,7 @@ export function InspectorPanel({
                           </div>
                           <div>
                             <label className="block text-[10px] text-slate-500 mb-0.5">
-                              Offset Y <span className="font-mono text-[9px] text-slate-600">({minY}…{maxY})</span>
+                              {t.offsetY} <span className="font-mono text-[9px] text-slate-600">({minY}…{maxY})</span>
                             </label>
                             <NumericInput
                               min={minY}
@@ -1769,19 +1794,19 @@ export function InspectorPanel({
           {/* Compact job estimate footer */}
           <section className="pt-2 border-t border-[#262b36] space-y-1.5 text-xs">
             <div className="flex justify-between">
-              <span className="text-slate-400">Estimated runtime</span>
+              <span className="text-slate-400">{t.estimatedRuntime}</span>
               <span className="font-mono tabular-nums text-slate-100">
                 {Math.floor(toolpath.totalDurationSec / 60)}m {Math.round(toolpath.totalDurationSec % 60)}s
               </span>
             </div>
             <div className="flex justify-between">
-              <span className="text-slate-400">Cutting distance</span>
+              <span className="text-slate-400">{t.cuttingDistance}</span>
               <span className="font-mono tabular-nums text-slate-100">
                 {(toolpath.totalCutDistanceMm / 1000).toFixed(2)} m
               </span>
             </div>
             <div className="flex justify-between">
-              <span className="text-slate-400">Max passes</span>
+              <span className="text-slate-400">{t.maxPasses}</span>
               <span className="font-mono tabular-nums text-slate-100">{toolpath.passCount}</span>
             </div>
           </section>

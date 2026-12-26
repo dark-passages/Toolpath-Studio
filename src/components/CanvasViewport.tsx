@@ -22,6 +22,7 @@ import {
   isCornerOrigin,
 } from '../utils/bedOrigin';
 import { ViewCube } from './ViewCube';
+import { useI18n } from '../i18n/LanguageContext';
 
 interface CanvasViewportProps {
   machine: MachineProfile;
@@ -136,6 +137,7 @@ export function CanvasViewport({
   defaultHatchFill = false,
   isLaserGrayscale = false,
 }: CanvasViewportProps) {
+  const { t } = useI18n();
   const [hoveredHatchId, setHoveredHatchId] = useState<string | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -1258,7 +1260,7 @@ export function CanvasViewport({
               ) : (
                 <EyeOff className="w-3.5 h-3.5 shrink-0" />
               )}
-              Vectors
+              {t.vectorsLayer}
             </button>
           )}
           {onToggleToolpath && (
@@ -1277,7 +1279,7 @@ export function CanvasViewport({
               ) : (
                 <EyeOff className="w-3.5 h-3.5 shrink-0" />
               )}
-              Toolpath
+              {t.toolpathLayer}
             </button>
           )}
           {onToggleRapids && (
@@ -1296,7 +1298,7 @@ export function CanvasViewport({
               ) : (
                 <EyeOff className="w-3.5 h-3.5 shrink-0" />
               )}
-              Rapids
+              {t.rapidsLayer}
             </button>
           )}
           <button
@@ -1314,7 +1316,7 @@ export function CanvasViewport({
             ) : (
               <EyeOff className="w-3.5 h-3.5 shrink-0" />
             )}
-            Origin
+            {t.originLayer}
           </button>
           {onToggleHatchClickMode && (operation === 'draw' || operation === 'laser') && projection === '2d' && (
             <>
@@ -1344,7 +1346,7 @@ export function CanvasViewport({
                   <rect x="2" y="2" width="12" height="12" rx="1.5" />
                   <path d="M2.5 8.5L8.5 2.5M4.5 13.5L13.5 4.5M9.5 13.5L13.5 9.5" />
                 </svg>
-                Hatch
+                {t.hatchLayer}
               </button>
             </>
           )}
@@ -1361,7 +1363,7 @@ export function CanvasViewport({
               : 'text-slate-300 hover:bg-[#1f2430]'
           }`}
         >
-          2D Top
+          {t.view2dTop}
         </button>
         <button
           onClick={() => {
@@ -1379,7 +1381,7 @@ export function CanvasViewport({
               : 'text-slate-300 hover:bg-[#1f2430]'
           }`}
         >
-          3D
+          {t.view3d}
         </button>
         <span className="h-4 w-px bg-[#262b36] mx-0.5" />
         <button
@@ -1392,7 +1394,7 @@ export function CanvasViewport({
           className="px-2 py-1 text-xs text-slate-300 hover:bg-[#1f2430] hover:text-white disabled:opacity-40 disabled:pointer-events-none rounded-md transition-colors flex items-center gap-1 whitespace-nowrap shrink-0"
         >
           <Scan className="w-3.5 h-3.5" />
-          Drawing
+          {t.fitDrawing}
         </button>
         <button
           onClick={() => {
@@ -1403,7 +1405,7 @@ export function CanvasViewport({
           className="px-2 py-1 text-xs text-slate-300 hover:bg-[#1f2430] hover:text-white rounded-md transition-colors flex items-center gap-1 whitespace-nowrap shrink-0"
         >
           <Crosshair className="w-3.5 h-3.5" />
-          Stock
+          {t.fitStock}
         </button>
         <button
           onClick={() => {
@@ -1414,7 +1416,7 @@ export function CanvasViewport({
           className="px-2 py-1 text-xs text-slate-300 hover:bg-[#1f2430] hover:text-white rounded-md transition-colors flex items-center gap-1 whitespace-nowrap shrink-0"
         >
           <Move className="w-3.5 h-3.5" />
-          Bed
+          {t.fitBed}
         </button>
       </div>
 
@@ -1426,7 +1428,7 @@ export function CanvasViewport({
       {/* Bottom-left live legend + cursor readout */}
       <div className="absolute bottom-3 left-11 flex items-center gap-4 text-[11px] font-mono tabular-nums text-slate-400 bg-[#161920]/88 backdrop-blur-sm border border-[#262b36] rounded-md px-3 py-1.5">
         {projection === 'iso' ? (
-          <span className="font-sans text-slate-400">Drag: orbit · Right/Shift-drag: pan · Scroll: zoom</span>
+          <span className="font-sans text-slate-400">{t.orbitHint}</span>
         ) : (
           cursorMm && (
             <span>
@@ -1438,7 +1440,7 @@ export function CanvasViewport({
         <span className="text-slate-600">|</span>
         {showToolpath && laserPowerStats.usePowerColor ? (
           <span className="flex items-center gap-1.5 font-sans text-slate-300">
-            <span>Power {laserPowerStats.minPct}%</span>
+            <span>{t.legendPower} {laserPowerStats.minPct}%</span>
             <span
               className="w-10 h-1.5 rounded-sm inline-block"
               style={{
@@ -1452,14 +1454,14 @@ export function CanvasViewport({
           </span>
         ) : (
           <span className="flex items-center gap-1.5 font-sans text-slate-300">
-            <span className="w-2.5 h-0.5 bg-sky-400 inline-block" /> Cut
+            <span className="w-2.5 h-0.5 bg-sky-400 inline-block" /> {t.legendCut}
           </span>
         )}
         <span className="flex items-center gap-1.5 font-sans text-slate-300">
-          <span className="w-2.5 h-0.5 bg-amber-500 inline-block" /> Active / Tab
+          <span className="w-2.5 h-0.5 bg-amber-500 inline-block" /> {t.legendActiveTab}
         </span>
         <span className="flex items-center gap-1.5 font-sans text-slate-300">
-          <span className="w-2.5 h-0.5 bg-red-500 inline-block" /> Issue
+          <span className="w-2.5 h-0.5 bg-red-500 inline-block" /> {t.legendIssue}
         </span>
       </div>
 
@@ -1468,7 +1470,7 @@ export function CanvasViewport({
         <div className="absolute inset-0 bg-amber-500/10 border-2 border-dashed border-amber-500 flex items-center justify-center z-30 pointer-events-none">
           <div className="bg-[#161920] border border-amber-500/60 rounded-xl px-6 py-4 flex items-center gap-3 shadow-2xl">
             <Upload className="w-5 h-5 text-amber-400" />
-            <span className="text-sm font-medium text-slate-100">Drop SVG file to load and diagnose</span>
+            <span className="text-sm font-medium text-slate-100">{t.dropSvgPrompt}</span>
           </div>
         </div>
       )}

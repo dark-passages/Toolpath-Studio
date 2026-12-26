@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import type { TableProfile } from '../types/cnc';
 import { NumericInput } from './NumericInput';
+import { useI18n } from '../i18n/LanguageContext';
 
 interface TableConfiguratorViewProps {
   profiles: TableProfile[];
@@ -208,6 +209,7 @@ export function TableConfiguratorView({
   onReplaceProfiles,
   onApplyToWorkspace,
 }: TableConfiguratorViewProps) {
+  const { t } = useI18n();
   const cfgInputRef = useRef<HTMLInputElement>(null);
   const [appliedBanner, setAppliedBanner] = useState(false);
   const [cfgStatus, setCfgStatus] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
@@ -335,19 +337,18 @@ export function TableConfiguratorView({
         {/* Left column: saved tables & N/S/E/W + diagonal inputs */}
         <div className="lg:col-span-5 space-y-5">
           <div>
-            <h1 className="text-xl font-semibold text-slate-100">Table Configurator</h1>
+            <h1 className="text-xl font-semibold text-slate-100">{t.tblTitle}</h1>
             <p className="text-xs text-slate-400 mt-1">
               Enter anchor-to-anchor side lengths (outside the sheet) and the NW–SE diagonal,
-              matching Gordix <span className="font-mono text-slate-300">table.cfg</span>. NE–SW
-              is computed automatically.
+              matching Gordix <span className="font-mono text-slate-300">table.cfg</span>.
             </p>
           </div>
 
           {/* Saved table profiles */}
           <div className="bg-[#161920] border border-[#262b36] rounded-xl p-4 space-y-3">
             <div className="flex items-center justify-between">
-              <h2 className="text-xs font-semibold text-slate-200">Saved Tables</h2>
-              <span className="text-[11px] font-mono text-slate-500">{profiles.length} profiles</span>
+              <h2 className="text-xs font-semibold text-slate-200">{t.tblSavedTables}</h2>
+              <span className="text-[11px] font-mono text-slate-500">{profiles.length} {t.tblProfiles}</span>
             </div>
 
             <div className="space-y-1.5">
@@ -390,7 +391,7 @@ export function TableConfiguratorView({
 
             <form onSubmit={handleCreateProfile} className="flex gap-2 pt-1">
               <input
-                placeholder="New table name (e.g. Garage Fold-Out)"
+                placeholder={t.tblNewNamePlaceholder}
                 value={newProfileName}
                 onChange={(e) => setNewProfileName(e.target.value)}
                 className="flex-1 bg-[#0f1115] border border-[#262b36] focus:border-amber-500 focus:outline-none rounded-md px-2.5 py-1.5 text-xs text-slate-100"
@@ -400,7 +401,7 @@ export function TableConfiguratorView({
                 className="px-3 py-1.5 bg-[#1f2430] hover:bg-[#2a3140] text-slate-100 text-xs font-medium rounded-md flex items-center gap-1 transition-colors whitespace-nowrap"
               >
                 <Plus className="w-3.5 h-3.5 text-amber-400" />
-                Save
+                {t.save}
               </button>
             </form>
           </div>
@@ -408,18 +409,18 @@ export function TableConfiguratorView({
           {/* Anchor measurements form */}
           <div className="bg-[#161920] border border-[#262b36] rounded-xl p-5 space-y-4">
             <div className="flex items-center justify-between gap-2">
-              <h2 className="text-xs font-semibold text-slate-200">Anchor Measurements (mm)</h2>
+              <h2 className="text-xs font-semibold text-slate-200">{t.tblAnchorMeasurements}</h2>
               <button
                 onClick={handleSquareDiagonals}
                 className="text-[11px] font-medium text-amber-400 hover:text-amber-300 transition-colors whitespace-nowrap"
               >
-                Auto-square
+                {t.tblAutoSquare}
               </button>
             </div>
 
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-[11px] text-slate-400 mb-1">North side (NW–NE)</label>
+                <label className="block text-[11px] text-slate-400 mb-1">{t.tblNorthSide}</label>
                 <NumericInput
                   min={300}
                   max={5000}
@@ -430,7 +431,7 @@ export function TableConfiguratorView({
                 />
               </div>
               <div>
-                <label className="block text-[11px] text-slate-400 mb-1">South side (SW–SE)</label>
+                <label className="block text-[11px] text-slate-400 mb-1">{t.tblSouthSide}</label>
                 <NumericInput
                   min={300}
                   max={5000}
@@ -441,7 +442,7 @@ export function TableConfiguratorView({
                 />
               </div>
               <div>
-                <label className="block text-[11px] text-slate-400 mb-1">West side (SW–NW)</label>
+                <label className="block text-[11px] text-slate-400 mb-1">{t.tblWestSide}</label>
                 <NumericInput
                   min={300}
                   max={5000}
@@ -452,7 +453,7 @@ export function TableConfiguratorView({
                 />
               </div>
               <div>
-                <label className="block text-[11px] text-slate-400 mb-1">East side (SE–NE)</label>
+                <label className="block text-[11px] text-slate-400 mb-1">{t.tblEastSide}</label>
                 <NumericInput
                   min={300}
                   max={5000}
@@ -463,7 +464,7 @@ export function TableConfiguratorView({
                 />
               </div>
               <div>
-                <label className="block text-[11px] text-slate-400 mb-1">Diagonal D (NW–SE)</label>
+                <label className="block text-[11px] text-slate-400 mb-1">{t.tblDiagonalD}</label>
                 <NumericInput
                   min={400}
                   max={7000}
@@ -474,13 +475,13 @@ export function TableConfiguratorView({
                 />
               </div>
               <div>
-                <label className="block text-[11px] text-slate-400 mb-1">NE–SW (calculated)</label>
+                <label className="block text-[11px] text-slate-400 mb-1">{t.tblComputedDiag}</label>
                 <div className="w-full bg-[#0d0f13] border border-[#262b36] rounded-md px-2.5 py-2 text-xs font-mono tabular-nums text-slate-400">
                   {geo.valid ? `${Math.round(geo.computedDiagNeSw)} mm` : '—'}
                 </div>
               </div>
               <div>
-                <label className="block text-[11px] text-slate-400 mb-1">Scale X factor</label>
+                <label className="block text-[11px] text-slate-400 mb-1">{t.tblScaleX}</label>
                 <NumericInput
                   min={0.5}
                   max={1.5}
@@ -491,7 +492,7 @@ export function TableConfiguratorView({
                 />
               </div>
               <div>
-                <label className="block text-[11px] text-slate-400 mb-1">Scale Y factor</label>
+                <label className="block text-[11px] text-slate-400 mb-1">{t.tblScaleY}</label>
                 <NumericInput
                   min={0.5}
                   max={1.5}
@@ -505,7 +506,7 @@ export function TableConfiguratorView({
 
             <div>
               <div className="flex justify-between text-[11px] mb-1">
-                <span className="text-slate-400">Anchor belt clearance inset</span>
+                <span className="text-slate-400">{t.tblClearanceInset}</span>
                 <span className="font-mono tabular-nums text-slate-200">{active.anchorClearanceMm} mm</span>
               </div>
               <input
@@ -534,7 +535,7 @@ export function TableConfiguratorView({
                   className="px-3 py-2 bg-[#1f2430] hover:bg-[#2a3140] border border-[#343b49] text-slate-200 text-xs font-medium rounded-md flex items-center gap-1.5 transition-colors whitespace-nowrap"
                 >
                   <Upload className="w-3.5 h-3.5" />
-                  Import table.cfg
+                  {t.tblImportCfg}
                 </button>
               )}
               <button
@@ -543,7 +544,7 @@ export function TableConfiguratorView({
                 className="px-3 py-2 bg-[#1f2430] hover:bg-[#2a3140] border border-[#343b49] text-slate-200 text-xs font-medium rounded-md flex items-center gap-1.5 transition-colors whitespace-nowrap"
               >
                 <Download className="w-3.5 h-3.5" />
-                Export table.cfg
+                {t.tblExportCfg}
               </button>
               <button
                 type="button"
@@ -554,10 +555,10 @@ export function TableConfiguratorView({
                 {appliedBanner ? (
                   <>
                     <Check className="w-3.5 h-3.5" />
-                    Applied to Workspace
+                    {t.tblAppliedWorkspace}
                   </>
                 ) : (
-                  'Apply Table to Workspace'
+                  t.tblApplyWorkspace
                 )}
               </button>
             </div>
@@ -578,9 +579,9 @@ export function TableConfiguratorView({
           <div className="bg-[#161920] border border-[#262b36] rounded-xl p-5">
             <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
               <div>
-                <h2 className="text-sm font-semibold text-slate-100">Anchor & 8-Belt Layout Preview</h2>
+                <h2 className="text-sm font-semibold text-slate-100">{t.tblLayoutPreview}</h2>
                 <p className="text-[11px] text-slate-400">
-                  Live triangulation for <span className="text-slate-200">{active.name}</span>
+                  <span className="text-slate-200">{active.name}</span>
                 </p>
               </div>
               <div
@@ -598,12 +599,12 @@ export function TableConfiguratorView({
                   <AlertTriangle className="w-4 h-4" />
                 )}
                 {!geo.valid
-                  ? 'Invalid geometry'
+                  ? t.tblInvalidGeo
                   : statusLevel === 'good'
-                  ? 'Square & calibrated'
+                  ? t.tblSquareCalibrated
                   : statusLevel === 'warn'
-                  ? 'Minor skew detected'
-                  : 'Check tape measurements'}
+                  ? t.tblMinorSkew
+                  : t.tblCheckMeasurements}
               </div>
             </div>
 
@@ -777,26 +778,26 @@ export function TableConfiguratorView({
           {/* Numeric diagnostics strip */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
             <div className="bg-[#161920] border border-[#262b36] rounded-lg p-4">
-              <div className="text-[11px] text-slate-400">Safe Width X</div>
+              <div className="text-[11px] text-slate-400">{t.tblSafeWidthX}</div>
               <div className="text-xl font-mono tabular-nums font-semibold text-amber-400 mt-1">
                 {geo.usableWidthMm} <span className="text-xs font-normal text-slate-400">mm</span>
               </div>
             </div>
             <div className="bg-[#161920] border border-[#262b36] rounded-lg p-4">
-              <div className="text-[11px] text-slate-400">Safe Length Y</div>
+              <div className="text-[11px] text-slate-400">{t.tblSafeLengthY}</div>
               <div className="text-xl font-mono tabular-nums font-semibold text-amber-400 mt-1">
                 {geo.usableHeightMm} <span className="text-xs font-normal text-slate-400">mm</span>
               </div>
             </div>
             <div className="bg-[#161920] border border-[#262b36] rounded-lg p-4">
-              <div className="text-[11px] text-slate-400">Computed NE–SW</div>
+              <div className="text-[11px] text-slate-400">{t.tblComputedNeSw}</div>
               <div className="text-xl font-mono tabular-nums font-semibold text-sky-400 mt-1">
                 {geo.valid ? `${Math.round(geo.computedDiagNeSw)}` : '—'}{' '}
                 <span className="text-xs font-normal text-slate-400">mm</span>
               </div>
             </div>
             <div className="bg-[#161920] border border-[#262b36] rounded-lg p-4">
-              <div className="text-[11px] text-slate-400">Corner Skew</div>
+              <div className="text-[11px] text-slate-400">{t.tblCornerSkew}</div>
               <div
                 className={`text-xl font-mono tabular-nums font-semibold mt-1 ${
                   geo.skewDeg <= 0.5 ? 'text-emerald-400' : geo.skewDeg <= 1.5 ? 'text-amber-400' : 'text-red-400'

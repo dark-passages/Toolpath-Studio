@@ -3,6 +3,7 @@ import { CheckCircle2, Cpu, FileCode2, Flame, PenTool, Settings } from 'lucide-r
 import type { MachineProfile, OperationMode } from '../types/cnc';
 import { EndmillBitIcon } from './EndmillBitIcon';
 import { getMachineOrigin, getOriginLabel } from '../utils/bedOrigin';
+import { useI18n } from '../i18n/LanguageContext';
 
 interface UpdatesViewProps {
   machine: MachineProfile;
@@ -19,15 +20,18 @@ const CAPABILITY_META: Record<OperationMode, { label: string; icon: ComponentTyp
 const ALL_OPERATIONS: OperationMode[] = ['route', 'laser', 'draw'];
 
 export function UpdatesView({ machine, devices, onSelectDevice }: UpdatesViewProps) {
+  const { t } = useI18n();
   const activeCaps = machine.capabilities ?? [];
+  const capLabel = (op: OperationMode) =>
+    op === 'route' ? t.opCncRoute : op === 'laser' ? t.opLaser : t.opPenPlot;
 
   return (
     <div className="flex-1 min-h-0 overflow-y-auto bg-[#0f1115]">
       <div className="max-w-[1100px] mx-auto px-6 py-8 space-y-6">
         <div>
-          <h1 className="text-xl font-semibold text-slate-100">Device Configuration</h1>
+          <h1 className="text-xl font-semibold text-slate-100">{t.devTitle}</h1>
           <p className="text-xs text-slate-400 mt-1">
-            Select the active machine profile and review its capabilities, limits, and startup/end G-code.
+            {t.devSubtitle}
           </p>
         </div>
 
@@ -37,16 +41,16 @@ export function UpdatesView({ machine, devices, onSelectDevice }: UpdatesViewPro
             <div className="flex items-center gap-3 min-w-0">
               <Cpu className="w-5 h-5 text-amber-400 shrink-0" />
               <div className="min-w-0">
-                <h2 className="text-base font-semibold text-slate-100">Active Device</h2>
+                <h2 className="text-base font-semibold text-slate-100">{t.devActiveDevice}</h2>
                 <p className="text-xs text-slate-400 mt-0.5">
-                  Profiles are loaded from the device configuration files. Additional machines (e.g., Trotec laser) can be registered there.
+                  {t.devActiveHint}
                 </p>
               </div>
             </div>
 
             <div className="w-full sm:w-72 shrink-0">
               <label htmlFor="device-selector" className="sr-only">
-                Select device
+                {t.devSelectLabel}
               </label>
               <select
                 id="device-selector"
@@ -72,7 +76,7 @@ export function UpdatesView({ machine, devices, onSelectDevice }: UpdatesViewPro
             </div>
 
             <div className="space-y-2">
-              <div className="text-[11px] font-medium text-slate-400">Capabilities</div>
+              <div className="text-[11px] font-medium text-slate-400">{t.devCapabilities}</div>
               <div className="flex flex-wrap gap-2">
                 {ALL_OPERATIONS.map((op) => {
                   const meta = CAPABILITY_META[op];
@@ -92,7 +96,7 @@ export function UpdatesView({ machine, devices, onSelectDevice }: UpdatesViewPro
                           supported ? 'text-amber-400' : 'text-slate-600'
                         }`}
                       />
-                      <span>{meta.label}</span>
+                      <span>{capLabel(op)}</span>
                       {supported && (
                         <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0 ml-0.5" />
                       )}
@@ -108,29 +112,29 @@ export function UpdatesView({ machine, devices, onSelectDevice }: UpdatesViewPro
         <section className="bg-[#161920] border border-[#262b36] rounded-xl p-6 space-y-5">
           <div className="flex items-center gap-3">
             <Settings className="w-5 h-5 text-amber-400 shrink-0" />
-            <div>
-              <h2 className="text-base font-semibold text-slate-100">Hardware Specs</h2>
-              <p className="text-xs text-slate-400 mt-0.5">
-                Factory reference limits used to clamp calculated feed rates, rapid moves, and G-code exports.
-              </p>
-            </div>
+              <div>
+                <h2 className="text-base font-semibold text-slate-100">{t.devHardwareSpecs}</h2>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  {t.devHardwareHint}
+                </p>
+              </div>
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4 pt-2 border-t border-[#262b36] text-xs">
             <div>
-              <span className="text-slate-500 block">Work Area (X × Y)</span>
+              <span className="text-slate-500 block">{t.devWorkArea}</span>
               <span className="font-mono tabular-nums text-slate-200">
                 {machine.workAreaX.toLocaleString()} × {machine.workAreaY.toLocaleString()} mm
               </span>
             </div>
             <div>
-              <span className="text-slate-500 block">Bed Origin (0,0)</span>
+              <span className="text-slate-500 block">{t.devBedOrigin}</span>
               <span className="text-amber-400 font-medium">
                 {getOriginLabel(getMachineOrigin(machine))}
               </span>
             </div>
             <div>
-              <span className="text-slate-500 block">Max XY Speed</span>
+              <span className="text-slate-500 block">{t.devMaxXySpeed}</span>
               <span className="font-mono tabular-nums text-amber-400">
                 {machine.maxFeedXY.toLocaleString()} mm/min
               </span>
@@ -138,17 +142,17 @@ export function UpdatesView({ machine, devices, onSelectDevice }: UpdatesViewPro
             {activeCaps.includes('route') && (
               <>
                 <div>
-                  <span className="text-slate-500 block">Max Z Speed</span>
+                  <span className="text-slate-500 block">{t.devMaxZSpeed}</span>
                   <span className="font-mono tabular-nums text-slate-200">
                     {machine.maxFeedZ.toLocaleString()} mm/min
                   </span>
                 </div>
                 <div>
-                  <span className="text-slate-500 block">Z-Axis Travel</span>
+                  <span className="text-slate-500 block">{t.devZTravel}</span>
                   <span className="font-mono tabular-nums text-slate-200">{machine.maxZTravel} mm</span>
                 </div>
                 <div>
-                  <span className="text-slate-500 block">Trim Router Mount</span>
+                  <span className="text-slate-500 block">{t.devRouterMount}</span>
                   <span className="font-mono tabular-nums text-slate-200">
                     {machine.routerBodyDiameterMm} mm collar
                   </span>
@@ -157,7 +161,7 @@ export function UpdatesView({ machine, devices, onSelectDevice }: UpdatesViewPro
             )}
             {activeCaps.includes('laser') && (
               <div>
-                <span className="text-slate-500 block">Laser Power</span>
+                <span className="text-slate-500 block">{t.devLaserPower}</span>
                 <span className="font-mono tabular-nums text-slate-200">
                   {machine.laserMaxPowerW} W
                 </span>
@@ -165,14 +169,14 @@ export function UpdatesView({ machine, devices, onSelectDevice }: UpdatesViewPro
             )}
             {activeCaps.includes('draw') && machine.penHolder && (
               <div>
-                <span className="text-slate-500 block">Pen Holder Base Y</span>
+                <span className="text-slate-500 block">{t.devPenHolderBaseY}</span>
                 <span className="font-mono tabular-nums text-slate-200">
                   {machine.penHolder.baseYOffsetMm.toFixed(2)} mm
                 </span>
               </div>
             )}
             <div>
-              <span className="text-slate-500 block">Stated Accuracy</span>
+              <span className="text-slate-500 block">{t.devAccuracy}</span>
               <span className="font-mono tabular-nums text-slate-200">
                 ±{machine.statedAccuracyMm} mm
               </span>
@@ -186,9 +190,9 @@ export function UpdatesView({ machine, devices, onSelectDevice }: UpdatesViewPro
             <div className="flex items-center gap-3">
               <Settings className="w-5 h-5 text-amber-400 shrink-0" />
               <div>
-                <h2 className="text-base font-semibold text-slate-100">Motion &amp; Homing Parameters</h2>
+                <h2 className="text-base font-semibold text-slate-100">{t.devMotionHoming}</h2>
                 <p className="text-xs text-slate-400 mt-0.5">
-                  Stepper drive, jog speeds, ramp timing, and reference switch settings from the machine datasheet.
+                  {t.devMotionHint}
                 </p>
               </div>
             </div>
@@ -259,9 +263,9 @@ export function UpdatesView({ machine, devices, onSelectDevice }: UpdatesViewPro
           <div className="flex items-center gap-3">
             <FileCode2 className="w-5 h-5 text-amber-400 shrink-0" />
             <div>
-              <h2 className="text-base font-semibold text-slate-100">Startup &amp; End G-Code</h2>
+              <h2 className="text-base font-semibold text-slate-100">{t.devStartupEndGCode}</h2>
               <p className="text-xs text-slate-400 mt-0.5">
-                Sequences emitted at the start and end of generated files for each supported operation.
+                {t.devStartupEndHint}
               </p>
             </div>
           </div>
@@ -279,18 +283,18 @@ export function UpdatesView({ machine, devices, onSelectDevice }: UpdatesViewPro
                 >
                   <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-100">
                     <Icon className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                    {meta.label}
+                    {capLabel(op)}
                   </div>
                   <div className="space-y-1">
-                    <div className="text-[10px] font-medium text-slate-500">Startup G-code</div>
+                    <div className="text-[10px] font-medium text-slate-500">{t.devStartupGCode}</div>
                     <pre className="bg-[#161920] border border-[#262b36] rounded px-2.5 py-2 text-[11px] font-mono text-slate-200 whitespace-pre-wrap min-h-[44px]">
-                      {startLines.length > 0 ? startLines.join('\n') : '(none)'}
+                      {startLines.length > 0 ? startLines.join('\n') : t.devNone}
                     </pre>
                   </div>
                   <div className="space-y-1">
-                    <div className="text-[10px] font-medium text-slate-500">End G-code</div>
+                    <div className="text-[10px] font-medium text-slate-500">{t.devEndGCode}</div>
                     <pre className="bg-[#161920] border border-[#262b36] rounded px-2.5 py-2 text-[11px] font-mono text-slate-200 whitespace-pre-wrap min-h-[44px]">
-                      {endLines.length > 0 ? endLines.join('\n') : '(none)'}
+                      {endLines.length > 0 ? endLines.join('\n') : t.devNone}
                     </pre>
                   </div>
                 </div>

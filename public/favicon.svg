@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="tps-bg" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#222836" />
+      <stop offset="100%" stop-color="#11151d" />
+    </linearGradient>
+    <linearGradient id="tps-amber" x1="12" y1="14" x2="52" y2="50" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#fde68a" />
+      <stop offset="45%" stop-color="#f59e0b" />
+      <stop offset="100%" stop-color="#d97706" />
+    </linearGradient>
+  </defs>
+  <rect x="2.5" y="2.5" width="59" height="59" rx="14.5" fill="url(#tps-bg)" stroke="#3b4559" stroke-width="2" />
+  <path
+    d="M15 16H49A4 4 0 0 1 53 20V21A4 4 0 0 1 49 25H41A3 3 0 0 0 38 28V43A6 6 0 0 1 26 43V28A3 3 0 0 0 23 25H15A4 4 0 0 1 11 21V20A4 4 0 0 1 15 16Z"
+    stroke="url(#tps-amber)"
+    stroke-width="3.6"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <path
+    d="M19 20.5H45M32 20.5V42.5"
+    stroke="#fef3c7"
+    stroke-opacity="0.72"
+    stroke-width="2.1"
+    stroke-linecap="round"
+    stroke-dasharray="3.5 3.5"
+  />
+  <circle cx="32" cy="43" r="4.2" fill="#f59e0b" fill-opacity="0.32" />
+  <circle cx="32" cy="43" r="2.7" fill="#fffbeb" stroke="#f59e0b" stroke-width="1.3" />
+</svg>

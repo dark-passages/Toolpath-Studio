@@ -62,6 +62,7 @@ import {
   getOriginLabel,
   isCornerOrigin,
 } from '../utils/bedOrigin';
+import { useI18n } from '../i18n/LanguageContext';
 
 interface SidebarPanelProps {
   document: ParsedSvgDocument;
@@ -195,6 +196,7 @@ export function SidebarPanel({
   onOpenDiagnostics,
   onQuickFix,
 }: SidebarPanelProps) {
+  const { t } = useI18n();
   const subTab = activeSubTab;
   const setSubTab = onSubTabChange;
   const pathListRef = useRef<HTMLDivElement>(null);
@@ -334,7 +336,7 @@ export function SidebarPanel({
             }`}
           >
             <Sliders className="w-3.5 h-3.5" />
-            Job Setup
+            {t.jobSetup}
           </button>
           <button
             type="button"
@@ -346,7 +348,7 @@ export function SidebarPanel({
             }`}
           >
             <Layers className="w-3.5 h-3.5" />
-            Paths ({document.paths.length})
+            {t.pathsTab} ({document.paths.length})
             {errCount > 0 ? (
               <span className="w-2 h-2 rounded-full bg-red-500 shrink-0" />
             ) : warnCount > 0 ? (
@@ -375,7 +377,7 @@ export function SidebarPanel({
                     }`}
                   >
                     <EndmillBitIcon className="w-3.5 h-3.5" />
-                    Route
+                    {t.opRoute}
                   </button>
                 )}
                 {caps.includes('laser') && (
@@ -389,7 +391,7 @@ export function SidebarPanel({
                     }`}
                   >
                     <Flame className="w-3.5 h-3.5" />
-                    Laser
+                    {t.opLaser}
                   </button>
                 )}
                 {caps.includes('draw') && (
@@ -403,7 +405,7 @@ export function SidebarPanel({
                     }`}
                   >
                     <PenTool className="w-3.5 h-3.5" />
-                    Draw
+                    {t.opDraw}
                   </button>
                 )}
               </div>
@@ -416,12 +418,12 @@ export function SidebarPanel({
               <div className="px-3 py-2 bg-[#1c2029] border-b border-[#262b36] flex items-center justify-between gap-2">
                 <h3 className="text-xs font-semibold text-slate-100 flex items-center gap-1.5">
                   <LayoutGrid className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                  Table
+                  {t.tableSection}
                 </h3>
               </div>
               <div className="p-3 space-y-2">
                 <select
-                  aria-label="Select table profile"
+                  aria-label={t.selectTableProfile}
                   value={activeTableId}
                   onChange={(e) => onSelectTableProfile(e.target.value)}
                   className="w-full bg-[#161920] border border-[#323846] focus:border-amber-500 focus:outline-none rounded-md px-2.5 py-1.5 text-xs text-slate-100"
@@ -435,7 +437,7 @@ export function SidebarPanel({
                   ))}
                 </select>
                 <div className="text-[11px] font-mono tabular-nums text-slate-500">
-                  Usable area: {machine.workAreaX} × {machine.workAreaY} mm (0,0 at center)
+                  {t.usableAreaLabel}: {machine.workAreaX} × {machine.workAreaY} mm {t.atCenterSuffix}
                 </div>
               </div>
             </section>
@@ -446,7 +448,7 @@ export function SidebarPanel({
             <div className="px-3 py-2 bg-[#1c2029] border-b border-[#262b36] flex items-center justify-between gap-2">
               <h3 className="text-xs font-semibold text-slate-100 flex items-center gap-1.5">
                 <Box className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                Material &amp; Size (mm)
+                {t.materialAndSize}
               </h3>
               <button
                 type="button"
@@ -454,12 +456,12 @@ export function SidebarPanel({
                 className="text-[11px] font-medium text-amber-400 hover:text-amber-300 flex items-center gap-1 transition-colors"
               >
                 <Calculator className="w-3 h-3" />
-                Library
+                {t.libraryBtn}
               </button>
             </div>
             <div className="p-3 space-y-2.5">
               <select
-                aria-label="Select material"
+                aria-label={t.selectMaterial}
                 value={settings.materialId}
                 onChange={(e) => {
                   const mat = materials.find((m) => m.id === e.target.value);
@@ -485,7 +487,7 @@ export function SidebarPanel({
 
               <div className="grid grid-cols-3 gap-2">
                 <div>
-                  <label className="block text-[10px] text-slate-400 mb-1">Width X</label>
+                  <label className="block text-[10px] text-slate-400 mb-1">{t.widthX}</label>
                   <NumericInput
                     min={50}
                     max={machine.workAreaX}
@@ -509,7 +511,7 @@ export function SidebarPanel({
                   />
                 </div>
                 <div>
-                  <label className="block text-[10px] text-slate-400 mb-1">Length Y</label>
+                  <label className="block text-[10px] text-slate-400 mb-1">{t.lengthY}</label>
                   <NumericInput
                     min={50}
                     max={machine.workAreaY}
@@ -533,7 +535,7 @@ export function SidebarPanel({
                   />
                 </div>
                 <div>
-                  <label className="block text-[10px] text-slate-400 mb-1">Thick Z</label>
+                  <label className="block text-[10px] text-slate-400 mb-1">{t.thickZ}</label>
                   <NumericInput
                     min={1}
                     max={50}
@@ -561,7 +563,7 @@ export function SidebarPanel({
                     <div className="grid grid-cols-2 gap-2">
                       <div>
                         <label className="block text-[10px] text-slate-400 mb-1">
-                          Job Offset X (mm)
+                          {t.jobOffsetX}
                         </label>
                         <NumericInput
                           min={jobBounds.minX}
@@ -583,7 +585,7 @@ export function SidebarPanel({
                       </div>
                       <div>
                         <label className="block text-[10px] text-slate-400 mb-1">
-                          Job Offset Y (mm)
+                          {t.jobOffsetY}
                         </label>
                         <NumericInput
                           min={jobBounds.minY}
@@ -605,8 +607,8 @@ export function SidebarPanel({
                       </div>
                     </div>
                     <p className="text-[10px] text-slate-500">
-                      Origin: {originLbl}
-                      {cornerMode ? ` (material corner to bed 0,0)` : ' (0,0 at stock center)'}
+                      {t.originLabel}: {originLbl}
+                      {cornerMode ? ` ${t.originCornerHint}` : ` ${t.originCenterHint}`}
                     </p>
                   </div>
                 );
@@ -619,7 +621,7 @@ export function SidebarPanel({
             <div className="px-3 py-2 bg-[#1c2029] border-b border-[#262b36] flex items-center justify-between gap-2">
               <h3 className="text-xs font-semibold text-slate-100 flex items-center gap-1.5">
                 <FileCode2 className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                Files &amp; Artwork
+                {t.filesAndArtwork}
               </h3>
               <button
                 type="button"
@@ -627,14 +629,14 @@ export function SidebarPanel({
                 className="px-2.5 py-1 text-[11px] font-semibold text-slate-950 bg-amber-500 hover:bg-amber-400 rounded-md shadow-sm flex items-center gap-1.5 transition-colors whitespace-nowrap"
               >
                 <Upload className="w-3.5 h-3.5 shrink-0" />
-                Import
+                {t.importBtn}
               </button>
             </div>
 
             <div className="p-3 space-y-2.5">
               <div>
                 <label htmlFor="sample-picker" className="block text-[10px] text-slate-400 mb-1">
-                  Load example artwork
+                  {t.loadExampleArtwork}
                 </label>
                 <select
                   id="sample-picker"
@@ -646,7 +648,7 @@ export function SidebarPanel({
                   className="w-full bg-[#161920] border border-[#323846] focus:border-amber-500 focus:outline-none rounded-md px-2.5 py-1.5 text-xs text-slate-100"
                 >
                   <option value="" disabled>
-                    Select example artwork…
+                    {t.selectExampleArtwork}
                   </option>
                   {[...samples]
                     .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }))
@@ -784,7 +786,7 @@ export function SidebarPanel({
 
                         <div className="grid grid-cols-3 gap-1.5">
                           <div>
-                            <label className="block text-[10px] text-slate-400 mb-0.5">Width</label>
+                            <label className="block text-[10px] text-slate-400 mb-0.5">{t.width}</label>
                             <NumericInput
                               min={5}
                               decimals={1}
@@ -794,7 +796,7 @@ export function SidebarPanel({
                             />
                           </div>
                           <div>
-                            <label className="block text-[10px] text-slate-400 mb-0.5">Height</label>
+                            <label className="block text-[10px] text-slate-400 mb-0.5">{t.height}</label>
                             <NumericInput
                               min={5}
                               decimals={1}
@@ -804,7 +806,7 @@ export function SidebarPanel({
                             />
                           </div>
                           <div>
-                            <label className="block text-[10px] text-slate-400 mb-0.5">Scale %</label>
+                            <label className="block text-[10px] text-slate-400 mb-0.5">{t.scalePct}</label>
                             <NumericInput
                               min={5}
                               max={1000}
@@ -819,7 +821,7 @@ export function SidebarPanel({
                         <div className="pt-1.5 border-t border-[#262b36] space-y-1.5">
                           <div className="flex items-center justify-between text-[10px] text-slate-400">
                             <span>
-                              {cornerMode ? `Offset from ${originLbl.toLowerCase()} (mm)` : 'Alignment offset (mm)'}
+                              {cornerMode ? `${t.offsetFromPrefix} ${originLbl.toLowerCase()} (mm)` : t.alignmentOffsetMm}
                             </span>
                             <button
                               type="button"
@@ -827,13 +829,13 @@ export function SidebarPanel({
                               className="px-1.5 py-0.5 rounded border border-[#323846] bg-[#0f1115] hover:bg-[#1f2430] text-slate-300 flex items-center gap-1 transition-colors"
                             >
                               <AlignCenter className="w-2.5 h-2.5 text-amber-400" />
-                              Center
+                              {t.center}
                             </button>
                           </div>
                           <div className="grid grid-cols-2 gap-1.5">
                             <div>
                               <label className="block text-[10px] text-slate-500 mb-0.5">
-                                Offset X <span className="font-mono text-[9px] text-slate-600">({minX}…{maxX})</span>
+                                {t.offsetX} <span className="font-mono text-[9px] text-slate-600">({minX}…{maxX})</span>
                               </label>
                               <NumericInput
                                 min={minX}
@@ -862,7 +864,7 @@ export function SidebarPanel({
                             </div>
                             <div>
                               <label className="block text-[10px] text-slate-500 mb-0.5">
-                                Offset Y <span className="font-mono text-[9px] text-slate-600">({minY}…{maxY})</span>
+                                {t.offsetY} <span className="font-mono text-[9px] text-slate-600">({minY}…{maxY})</span>
                               </label>
                               <NumericInput
                                 min={minY}
@@ -1011,7 +1013,7 @@ export function SidebarPanel({
 
                     <div className="grid grid-cols-3 gap-1.5">
                       <div>
-                        <label className="block text-[10px] text-slate-400 mb-0.5">Width</label>
+                        <label className="block text-[10px] text-slate-400 mb-0.5">{t.width}</label>
                         <NumericInput
                           min={5}
                           decimals={1}
@@ -1021,7 +1023,7 @@ export function SidebarPanel({
                         />
                       </div>
                       <div>
-                        <label className="block text-[10px] text-slate-400 mb-0.5">Height</label>
+                        <label className="block text-[10px] text-slate-400 mb-0.5">{t.height}</label>
                         <NumericInput
                           min={5}
                           decimals={1}
@@ -1031,7 +1033,7 @@ export function SidebarPanel({
                         />
                       </div>
                       <div>
-                        <label className="block text-[10px] text-slate-400 mb-0.5">Scale %</label>
+                        <label className="block text-[10px] text-slate-400 mb-0.5">{t.scalePct}</label>
                         <NumericInput
                           min={5}
                           max={1000}
@@ -1046,7 +1048,7 @@ export function SidebarPanel({
                     <div className="pt-1.5 border-t border-[#262b36] space-y-1.5">
                       <div className="flex items-center justify-between text-[10px] text-slate-400">
                         <span>
-                          {cornerMode ? `Offset from ${originLbl.toLowerCase()} (mm)` : 'Alignment offset (mm)'}
+                          {cornerMode ? `${t.offsetFromPrefix} ${originLbl.toLowerCase()} (mm)` : t.alignmentOffsetMm}
                         </span>
                         <button
                           type="button"
@@ -1054,13 +1056,13 @@ export function SidebarPanel({
                           className="px-1.5 py-0.5 rounded border border-[#323846] bg-[#0f1115] hover:bg-[#1f2430] text-slate-300 flex items-center gap-1 transition-colors"
                         >
                           <AlignCenter className="w-2.5 h-2.5 text-amber-400" />
-                          Center
+                          {t.center}
                         </button>
                       </div>
                       <div className="grid grid-cols-2 gap-1.5">
                         <div>
                           <label className="block text-[10px] text-slate-500 mb-0.5">
-                            Offset X <span className="font-mono text-[9px] text-slate-600">({minX}…{maxX})</span>
+                            {t.offsetX} <span className="font-mono text-[9px] text-slate-600">({minX}…{maxX})</span>
                           </label>
                           <NumericInput
                             min={minX}
@@ -1089,7 +1091,7 @@ export function SidebarPanel({
                         </div>
                         <div>
                           <label className="block text-[10px] text-slate-500 mb-0.5">
-                            Offset Y <span className="font-mono text-[9px] text-slate-600">({minY}…{maxY})</span>
+                            {t.offsetY} <span className="font-mono text-[9px] text-slate-600">({minY}…{maxY})</span>
                           </label>
                           <NumericInput
                             min={minY}
@@ -1130,10 +1132,10 @@ export function SidebarPanel({
               <div className="flex items-center gap-1.5 min-w-0">
                 <Gauge className="w-3.5 h-3.5 text-amber-400 shrink-0" />
                 <h3 className="text-xs font-semibold text-slate-100 truncate">
-                  Tool &amp; Feeds
+                  {t.toolAndFeeds}
                 </h3>
                 <span className="text-[10px] text-slate-400 whitespace-nowrap">
-                  Defaults
+                  {t.defaultsLabel}
                 </span>
               </div>
               {settings.operation === 'route' && (
@@ -1143,14 +1145,14 @@ export function SidebarPanel({
                   title="Fill recommended feeds and speeds"
                   className="text-[11px] font-medium text-amber-400 hover:text-amber-300 transition-colors shrink-0 whitespace-nowrap"
                 >
-                  Auto-fill
+                  {t.autoFill}
                 </button>
               )}
             </div>
 
             <div className="p-3 space-y-2.5">
               <select
-                aria-label="Active tool"
+                aria-label={t.activeTool}
                 value={filteredTools.some((t) => t.id === settings.toolId) ? settings.toolId : filteredTools[0]?.id}
                 onChange={(e) => {
                   const nextToolId = e.target.value;
@@ -1181,9 +1183,9 @@ export function SidebarPanel({
                 return (
                   <div className="space-y-2">
                     <div className="flex items-center justify-between text-[11px] bg-[#161920] border border-[#323846] rounded-md px-2.5 py-1.5">
-                      <span className="text-slate-400">Air Assist</span>
+                      <span className="text-slate-400">{t.airAssist}</span>
                       <span className="font-mono text-slate-200">
-                        {canEngrave || canCut ? airLabel : 'Unsafe'}
+                        {canEngrave || canCut ? airLabel : t.unsafe}
                       </span>
                     </div>
                     {feedsCalc.status === 'caution' && (
@@ -1200,7 +1202,7 @@ export function SidebarPanel({
                 <>
                   <div className="bg-[#161920] border border-[#323846] rounded-md p-2.5 space-y-1.5">
                     <div className="flex items-baseline justify-between text-[11px] font-mono tabular-nums">
-                      <span className="text-slate-400 font-sans">Active XY Feed</span>
+                      <span className="text-slate-400 font-sans">{t.activeXyFeed}</span>
                       <span className={isFeedOverLimit || feedsCalc.isSpeedClamped ? 'text-amber-400 font-semibold' : 'text-slate-100 font-semibold'}>
                         {Math.min(settings.feedRateMmMin, machine.maxFeedXY)} / {machine.maxFeedXY}
                       </span>
@@ -1218,7 +1220,7 @@ export function SidebarPanel({
                   <div className="grid grid-cols-2 gap-2">
                 <div>
                   <div className="flex items-center justify-between gap-1 mb-1">
-                    <label className="block text-[10px] text-slate-400">Feed (mm/min)</label>
+                    <label className="block text-[10px] text-slate-400">{t.feedLabel}</label>
                     {Math.round(settings.feedRateMmMin) !== Math.round(feedsCalc.effectiveFeedMmMin) && (
                       <button
                         type="button"
@@ -1242,7 +1244,7 @@ export function SidebarPanel({
                 </div>
                 <div>
                   <div className="flex items-center justify-between gap-1 mb-1">
-                    <label className="block text-[10px] text-slate-400">Plunge (mm/min)</label>
+                    <label className="block text-[10px] text-slate-400">{t.plungeLabel}</label>
                     {Math.round(settings.plungeRateMmMin) !== Math.round(feedsCalc.recommendedPlungeMmMin) && (
                       <button
                         type="button"
@@ -1268,11 +1270,11 @@ export function SidebarPanel({
                   <>
                     <div>
                       <div className="flex items-center justify-between gap-1 mb-1">
-                        <label className="block text-[10px] text-slate-400">Spindle RPM</label>
+                        <label className="block text-[10px] text-slate-400">{t.spindleRpm}</label>
                         <div className="flex items-center gap-1.5">
                           {feedsCalc.makitaDial && (
                             <span className={`text-[10px] font-mono tabular-nums ${feedsCalc.rpmWarning ? 'text-amber-400 font-semibold' : 'text-amber-400/90'}`}>
-                              Dial {feedsCalc.makitaDial}
+                              {t.dialLabel} {feedsCalc.makitaDial}
                             </span>
                           )}
                           {(() => {
@@ -1306,7 +1308,7 @@ export function SidebarPanel({
                       />
                     </div>
                     <div>
-                      <label className="block text-[10px] text-slate-400 mb-1">Safe Z (mm)</label>
+                      <label className="block text-[10px] text-slate-400 mb-1">{t.safeZ}</label>
                       <NumericInput
                         min={2}
                         max={machine.maxZTravel}
@@ -1335,7 +1337,7 @@ export function SidebarPanel({
                   <div className="pt-2 border-t border-[#262b36] space-y-2.5">
                     <div className="grid grid-cols-2 gap-2 items-end">
                       <div>
-                        <label className="block text-[10px] text-slate-400 mb-1">Pen diameter (mm)</label>
+                        <label className="block text-[10px] text-slate-400 mb-1">{t.penDiameter}</label>
                         <NumericInput
                           min={machine.penHolder?.minDiameterMm ?? MIN_PEN_DIAMETER_MM}
                           max={machine.penHolder?.maxDiameterMm ?? MAX_PEN_DIAMETER_MM}
@@ -1346,14 +1348,14 @@ export function SidebarPanel({
                         />
                       </div>
                       <div>
-                        <div className="text-[10px] text-slate-400 mb-1">Internal Y-Offset</div>
+                        <div className="text-[10px] text-slate-400 mb-1">{t.internalYOffset}</div>
                         <div className="h-[26px] flex items-center bg-[#161920] border border-[#323846] rounded px-2 text-xs font-mono tabular-nums text-amber-400">
                           {formatPenYOffset(calculatePenYOffsetMm(settings.penDiameterMm, machine.penHolder))}
                         </div>
                       </div>
                     </div>
                     <div>
-                      <label className="block text-[10px] text-slate-400 mb-1">Pen tip diameter (mm)</label>
+                      <label className="block text-[10px] text-slate-400 mb-1">{t.penTipDiameter}</label>
                       <NumericInput
                         min={0.05}
                         max={10}
@@ -1376,13 +1378,13 @@ export function SidebarPanel({
           {hasHealthIssues && (
             <div className="px-3.5 py-3 border-b border-[#262b36] space-y-2 shrink-0">
               <div className="flex items-center justify-between gap-2">
-                <h2 className="text-xs font-semibold text-slate-200 tracking-wide">Path Health</h2>
+                <h2 className="text-xs font-semibold text-slate-200 tracking-wide">{t.pathHealth}</h2>
                 <button
                   type="button"
                   onClick={onOpenDiagnostics}
                   className="text-[11px] font-medium text-amber-400 hover:text-amber-300 transition-colors whitespace-nowrap shrink-0"
                 >
-                  View report ({diagnostics.length})
+                  {t.viewReport} ({diagnostics.length})
                 </button>
               </div>
 
@@ -1391,13 +1393,13 @@ export function SidebarPanel({
                     {errCount > 0 && (
                       <span className="text-red-400 flex items-center gap-1 font-medium">
                         <AlertCircle className="w-3.5 h-3.5" />
-                        {errCount} error{errCount === 1 ? '' : 's'}
+                        {errCount} {errCount === 1 ? t.errorSingular : t.errorPlural}
                       </span>
                     )}
                     {warnCount > 0 && (
                       <span className="text-amber-400 flex items-center gap-1 font-medium">
                         <AlertTriangle className="w-3.5 h-3.5" />
-                        {warnCount} warning{warnCount === 1 ? '' : 's'}
+                        {warnCount} {warnCount === 1 ? t.warningSingular : t.warningPlural}
                       </span>
                     )}
                   </div>
@@ -1428,7 +1430,7 @@ export function SidebarPanel({
                           className="text-[11px] font-medium text-amber-400 hover:text-amber-300 flex items-center gap-1"
                         >
                           <Wrench className="w-3 h-3" />
-                          {issue.fixLabel || 'Quick fix'}
+                          {issue.fixLabel || t.quickFix}
                         </button>
                       )}
                     </div>
@@ -1464,7 +1466,7 @@ export function SidebarPanel({
                 <div className="mx-2.5 mt-2.5 mb-1.5 p-2.5 rounded-lg bg-[#0f1115] border border-[#343b49] space-y-2.5 shrink-0">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[11px] font-semibold text-slate-200 tracking-wide">
-                      Filter paths
+                      {t.filterPaths}
                     </span>
                     {hasActiveFilter && (
                       <button
@@ -1475,7 +1477,7 @@ export function SidebarPanel({
                         }}
                         className="text-[10px] font-medium text-amber-400 hover:text-amber-300 transition-colors"
                       >
-                        Reset
+                        {t.reset}
                       </button>
                     )}
                   </div>
@@ -1484,9 +1486,9 @@ export function SidebarPanel({
                   <div className="grid grid-cols-3 gap-1.5 text-[11px]">
                     {(
                       [
-                        { id: 'all', label: `All (${colorMatchedPaths.length})` },
-                        { id: 'closed', label: `Closed (${closedCount})` },
-                        { id: 'open', label: `Open (${openCount})` },
+                        { id: 'all', label: `${t.all} (${colorMatchedPaths.length})` },
+                        { id: 'closed', label: `${t.closed} (${closedCount})` },
+                        { id: 'open', label: `${t.open} (${openCount})` },
                       ] as const
                     ).map((opt) => (
                       <button
@@ -1516,7 +1518,7 @@ export function SidebarPanel({
                             : 'bg-[#1b2029] border-[#343b49] text-slate-200 hover:bg-[#262c38]'
                         }`}
                       >
-                        All colors
+                        {t.allColors}
                       </button>
                       {Array.from(colorCounts.entries()).map(([color, count]) => (
                         <button
@@ -1559,8 +1561,8 @@ export function SidebarPanel({
                         <div className="flex items-center justify-between gap-2 text-[11px]">
                           <span className="text-slate-400 font-medium tabular-nums">
                             {hasSelection
-                              ? `${totalSelected} selected`
-                              : `${visiblePaths.length + (imageLayer ? 1 : 0)} shown`}
+                              ? `${totalSelected} ${t.selectedCountSuffix}`
+                              : `${visiblePaths.length + (imageLayer ? 1 : 0)} ${t.shownCountSuffix}`}
                           </span>
                           <div className="flex items-center gap-1 shrink-0">
                             <button
@@ -1572,7 +1574,7 @@ export function SidebarPanel({
                               disabled={!hasSelectableItems}
                               className="px-2 py-0.5 whitespace-nowrap rounded border border-[#343b49] bg-[#1b2029] hover:bg-[#262c38] disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-[#1b2029] text-slate-200 font-medium transition-colors"
                             >
-                              Select all
+                              {t.selectAll}
                             </button>
                             <button
                               type="button"
@@ -1588,7 +1590,7 @@ export function SidebarPanel({
                               disabled={!hasSelectableItems}
                               className="px-2 py-0.5 whitespace-nowrap rounded border border-[#343b49] bg-[#1b2029] hover:bg-[#262c38] disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-[#1b2029] text-slate-200 font-medium transition-colors"
                             >
-                              Invert
+                              {t.invert}
                             </button>
                             <button
                               type="button"
@@ -1599,7 +1601,7 @@ export function SidebarPanel({
                               disabled={!hasSelection}
                               className="px-2 py-0.5 whitespace-nowrap rounded border border-amber-500/50 bg-[#1b2029] hover:bg-amber-500/15 disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-[#1b2029] text-amber-400 font-medium transition-colors"
                             >
-                              Clear
+                              {t.clear}
                             </button>
                           </div>
                         </div>
@@ -1612,7 +1614,7 @@ export function SidebarPanel({
                               disabled={!hasSelection}
                               className="flex-1 py-1 text-[10px] font-medium border border-[#343b49] bg-[#1b2029] hover:bg-[#262c38] disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-[#1b2029] text-slate-200 rounded transition-colors"
                             >
-                              Show
+                              {t.show}
                             </button>
                             <button
                               type="button"
@@ -1620,7 +1622,7 @@ export function SidebarPanel({
                               disabled={!hasSelection}
                               className="flex-1 py-1 text-[10px] font-medium border border-[#343b49] bg-[#1b2029] hover:bg-[#262c38] disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-[#1b2029] text-slate-200 rounded transition-colors"
                             >
-                              Hide
+                              {t.hide}
                             </button>
                             <button
                               type="button"
@@ -1629,7 +1631,7 @@ export function SidebarPanel({
                               className="flex-1 py-1 text-[10px] font-medium border border-red-500/40 bg-[#1b2029] hover:bg-red-500/15 disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-[#1b2029] text-red-400 rounded transition-colors flex items-center justify-center gap-1"
                             >
                               <Trash2 className="w-3 h-3 shrink-0" />
-                              Delete
+                              {t.delete}
                             </button>
                           </div>
                           <div className="flex items-center gap-1.5">
@@ -1650,7 +1652,7 @@ export function SidebarPanel({
                               className="flex-1 py-1 text-[10px] font-medium border border-amber-500/40 bg-[#1b2029] hover:bg-amber-500/15 disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-[#1b2029] text-amber-300 rounded transition-colors flex items-center justify-center gap-1"
                             >
                               <FolderPlus className="w-3 h-3 shrink-0" />
-                              Group
+                              {t.group}
                             </button>
                             <button
                               type="button"
@@ -1659,7 +1661,7 @@ export function SidebarPanel({
                               className="flex-1 py-1 text-[10px] font-medium border border-[#343b49] bg-[#1b2029] hover:bg-[#262c38] disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-[#1b2029] text-slate-200 rounded transition-colors flex items-center justify-center gap-1"
                             >
                               <Ungroup className="w-3 h-3 shrink-0" />
-                              Ungroup
+                              {t.ungroup}
                             </button>
                           </div>
                         </div>
@@ -1711,7 +1713,7 @@ export function SidebarPanel({
                             </span>
                           </div>
                           <div className="text-[10px] font-mono tabular-nums text-slate-500 truncate">
-                            Image · {curW.toFixed(0)} × {curH.toFixed(0)} mm · {modeLabel}
+                            {t.imageWord} · {curW.toFixed(0)} × {curH.toFixed(0)} mm · {modeLabel}
                           </div>
                         </div>
                         <button
@@ -1744,11 +1746,11 @@ export function SidebarPanel({
 
                   {document.paths.length === 0 && !imageLayer ? (
                     <div className="p-4 text-center text-xs text-slate-500">
-                      No vector paths loaded. Import an SVG, DXF, or image file in Job Setup.
+                      {t.noVectorPaths}
                     </div>
                   ) : document.paths.length === 0 ? null : visiblePaths.length === 0 ? (
                     <div className="p-4 text-center text-xs text-slate-500">
-                      No paths match the active filters.
+                      {t.noPathsMatchFilter}
                     </div>
                   ) : (() => {
                     const sortByLabel = (a: ParsedSvgPath, b: ParsedSvgPath) =>
@@ -1815,7 +1817,7 @@ export function SidebarPanel({
                                     e.stopPropagation();
                                     startRename(path);
                                   }}
-                                  title="Double-click to rename"
+                                  title={t.doubleClickRename}
                                   className={`truncate ${!path.included ? 'line-through text-slate-500' : ''}`}
                                 >
                                   {path.label}
@@ -1829,7 +1831,7 @@ export function SidebarPanel({
                               )}
                             </div>
                             <div className="text-[10px] font-mono tabular-nums text-slate-500">
-                              {path.isClosed ? 'Closed' : 'Open'} · {path.lengthMm.toFixed(0)} mm
+                              {path.isClosed ? t.closed : t.open} · {path.lengthMm.toFixed(0)} mm
                               {path.overrideCutSide ? ` · ${path.overrideCutSide}` : ''}
                               {path.overrideTotalDepthMm !== undefined ? ` · ${path.overrideTotalDepthMm}mm` : ''}
                             </div>
@@ -2065,7 +2067,7 @@ export function SidebarPanel({
                         {ungrouped.length > 0 && (
                           <div className="pt-1 space-y-0.5">
                             <div className="px-2 py-0.5 text-[10px] font-medium text-slate-500">
-                              Ungrouped ({ungrouped.length})
+                              {t.ungrouped} ({ungrouped.length})
                             </div>
                             {ungrouped.map(renderPathRow)}
                           </div>

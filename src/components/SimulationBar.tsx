@@ -1,5 +1,6 @@
 import { Pause, Play, RotateCcw, SkipBack, SkipForward } from 'lucide-react';
 import type { GeneratedGCodeResult, MachineProfile } from '../types/cnc';
+import { useI18n } from '../i18n/LanguageContext';
 
 interface SimulationBarProps {
   toolpath: GeneratedGCodeResult;
@@ -33,6 +34,7 @@ export function SimulationBar({
   speedMultiplier,
   onSpeedChange,
 }: SimulationBarProps) {
+  const { t } = useI18n();
   const total = toolpath.totalDurationSec || 1;
   const activeSeg =
     toolpath.segments.find((s) => currentTimeSec <= s.cumulativeTimeSec) ||
@@ -63,29 +65,29 @@ export function SimulationBar({
       <div className="flex items-center gap-1.5 shrink-0">
         <button
           onClick={onStop}
-          title="Reset simulation"
+          title={t.simResetTitle}
           className="p-2 rounded-md text-slate-300 hover:bg-[#212632] hover:text-white transition-colors"
         >
           <RotateCcw className="w-4 h-4" />
         </button>
         <button
           onClick={() => onStep(-Math.max(1, total * 0.05))}
-          title="Step backward"
+          title={t.simStepBackTitle}
           className="p-2 rounded-md text-slate-300 hover:bg-[#212632] hover:text-white transition-colors"
         >
           <SkipBack className="w-4 h-4" />
         </button>
         <button
           onClick={onTogglePlay}
-          title={isPlaying ? 'Pause simulation (Space)' : 'Play simulation (Space)'}
+          title={isPlaying ? t.simPauseTitle : t.simPlayTitle}
           className="px-3.5 py-1.5 rounded-md bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-xs flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
         >
           {isPlaying ? <Pause className="w-3.5 h-3.5 fill-current" /> : <Play className="w-3.5 h-3.5 fill-current" />}
-          {isPlaying ? 'Pause' : 'Simulate'}
+          {isPlaying ? t.simPause : t.simPlay}
         </button>
         <button
           onClick={() => onStep(Math.max(1, total * 0.05))}
-          title="Step forward"
+          title={t.simStepForwardTitle}
           className="p-2 rounded-md text-slate-300 hover:bg-[#212632] hover:text-white transition-colors"
         >
           <SkipForward className="w-4 h-4" />
@@ -104,7 +106,7 @@ export function SimulationBar({
           step={0.1}
           value={Math.min(currentTimeSec, toolpath.totalDurationSec || 1)}
           onChange={(e) => onSeek(parseFloat(e.target.value))}
-          aria-label="Simulation timeline"
+          aria-label={t.simTimelineLabel}
           className="flex-1"
         />
         <span className="font-mono text-xs tabular-nums text-slate-500 w-10">
@@ -151,7 +153,7 @@ export function SimulationBar({
         </div>
         <span className="h-3.5 w-px bg-[#262b36]" />
         <div className="text-slate-400">
-          Pass {pos.pass}/{toolpath.passCount}
+          {t.simPassLabel} {pos.pass}/{toolpath.passCount}
         </div>
       </div>
     </div>

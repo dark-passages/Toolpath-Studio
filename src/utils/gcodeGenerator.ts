@@ -1344,7 +1344,7 @@ export function generateGCodeAndToolpath(params: {
   settings: ToolpathSettings;
   tool: ToolBit;
   machine: MachineProfile;
-  imageLayer?: ProcessedImageLayer | null;
+  imageLayer?: Pick<ProcessedImageLayer, 'layer' | 'widthMm' | 'heightMm' | 'runs'> | null;
 }): GeneratedGCodeResult {
   const { paths, settings, tool, machine, imageLayer } = params;
   const dec = settings.decimalPlaces;

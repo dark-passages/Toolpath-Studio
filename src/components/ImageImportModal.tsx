@@ -8,6 +8,7 @@ import {
   type ImageLayerState,
 } from '../utils/imageDither';
 import { NumericInput } from './NumericInput';
+import { useI18n } from '../i18n/LanguageContext';
 
 interface ImageImportModalProps {
   imageElement: HTMLImageElement;
@@ -30,6 +31,7 @@ export function ImageImportModal({
   onCancel,
   onConfirm,
 }: ImageImportModalProps) {
+  const { t } = useI18n();
   const previewRef = useRef<HTMLCanvasElement>(null);
   const options = useMemo(() => getDitherOptionsForOp(operation), [operation]);
   const activeOption = options.find((o) => o.id === layer.ditherMode) || options[0];
@@ -83,13 +85,13 @@ export function ImageImportModal({
           <div className="flex items-center gap-2 min-w-0">
             <ImageIcon className="w-4 h-4 text-amber-400 shrink-0" />
             <h2 className="text-sm font-semibold text-slate-100 truncate">
-              Import Image — {layer.fileName}
+              {t.imgImportTitle} — {layer.fileName}
             </h2>
           </div>
           <button
             type="button"
             onClick={onCancel}
-            aria-label="Close import dialog"
+            aria-label={t.imgCloseDialog}
             className="p-1 rounded text-slate-400 hover:text-slate-100 hover:bg-[#2a3140] transition-colors"
           >
             <X className="w-4 h-4" />
@@ -120,7 +122,7 @@ export function ImageImportModal({
           <div className="space-y-3">
             <div>
               <label className="block text-[11px] font-medium text-slate-300 mb-1">
-                Conversion mode
+                {t.conversionMode}
               </label>
               <select
                 value={activeOption.id}
@@ -142,17 +144,17 @@ export function ImageImportModal({
             <div className="rounded-lg bg-[#0f1115] border border-[#262b36] p-2.5 space-y-2">
               <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
                 {operation === 'route'
-                  ? 'Depth range (CNC bumpmap)'
+                  ? t.imgDepthRange
                   : operation === 'draw'
-                  ? 'Pressure range (Pen)'
-                  : 'Power range (Laser)'}
+                  ? t.imgPressureRange
+                  : t.imgPowerRange}
               </div>
 
               {operation === 'route' && (
                 <div className="grid grid-cols-2 gap-2">
                   <div>
                     <label className="block text-[10px] text-slate-400 mb-0.5">
-                      Min depth (mm)
+                      {t.minDepthMm}
                     </label>
                     <NumericInput
                       min={0}
@@ -165,7 +167,7 @@ export function ImageImportModal({
                   </div>
                   <div>
                     <label className="block text-[10px] text-slate-400 mb-0.5">
-                      Max depth (mm)
+                      {t.maxDepthMm}
                     </label>
                     <NumericInput
                       min={Math.max(0.1, minDepth)}
@@ -183,7 +185,7 @@ export function ImageImportModal({
                 <div className="grid grid-cols-2 gap-2">
                   <div>
                     <label className="block text-[10px] text-slate-400 mb-0.5">
-                      Min pressure
+                      {t.minPressure}
                     </label>
                     <NumericInput
                       min={0}
@@ -196,7 +198,7 @@ export function ImageImportModal({
                   </div>
                   <div>
                     <label className="block text-[10px] text-slate-400 mb-0.5">
-                      Max pressure
+                      {t.maxPressure}
                     </label>
                     <NumericInput
                       min={minPressure}
@@ -214,7 +216,7 @@ export function ImageImportModal({
                 <div className="grid grid-cols-2 gap-2">
                   <div>
                     <label className="block text-[10px] text-slate-400 mb-0.5">
-                      Min power (%)
+                      {t.minPowerPct}
                     </label>
                     <NumericInput
                       min={0}
@@ -227,7 +229,7 @@ export function ImageImportModal({
                   </div>
                   <div>
                     <label className="block text-[10px] text-slate-400 mb-0.5">
-                      Max power (%)
+                      {t.maxPowerPct}
                     </label>
                     <NumericInput
                       min={Math.max(5, minPower)}
@@ -244,7 +246,7 @@ export function ImageImportModal({
 
             <div className="grid grid-cols-2 gap-2">
               <div>
-                <label className="block text-[10px] text-slate-400 mb-0.5">Step (mm)</label>
+                <label className="block text-[10px] text-slate-400 mb-0.5">{t.stepMm}</label>
                 <NumericInput
                   min={0.25}
                   max={4}
@@ -255,7 +257,7 @@ export function ImageImportModal({
                 />
               </div>
               <div>
-                <label className="block text-[10px] text-slate-400 mb-0.5">Feed (mm/min)</label>
+                <label className="block text-[10px] text-slate-400 mb-0.5">{t.feedMmMin}</label>
                 <NumericInput
                   min={60}
                   max={machine.maxFeedXY}
@@ -270,7 +272,7 @@ export function ImageImportModal({
             <div className="space-y-1.5">
               <div>
                 <div className="flex justify-between text-[10px] text-slate-400">
-                  <span>Brightness</span>
+                  <span>{t.brightness}</span>
                   <span className="font-mono tabular-nums">{layer.brightness}</span>
                 </div>
                 <input
@@ -285,7 +287,7 @@ export function ImageImportModal({
               </div>
               <div>
                 <div className="flex justify-between text-[10px] text-slate-400">
-                  <span>Contrast</span>
+                  <span>{t.contrast}</span>
                   <span className="font-mono tabular-nums">{layer.contrast}</span>
                 </div>
                 <input
@@ -299,7 +301,7 @@ export function ImageImportModal({
                 />
               </div>
               <label className="flex items-center justify-between text-[11px] text-slate-300 cursor-pointer pt-0.5">
-                <span>Invert image</span>
+                <span>{t.invertImage}</span>
                 <input
                   type="checkbox"
                   checked={layer.invert}
@@ -317,14 +319,14 @@ export function ImageImportModal({
             onClick={onCancel}
             className="px-3 py-1.5 rounded-md border border-[#323846] bg-[#161920] hover:bg-[#222733] text-xs font-medium text-slate-200 transition-colors"
           >
-            Cancel
+            {t.cancel}
           </button>
           <button
             type="button"
             onClick={onConfirm}
             className="px-3.5 py-1.5 rounded-md bg-amber-500 hover:bg-amber-400 text-xs font-semibold text-slate-950 transition-colors"
           >
-            Import image
+            {t.imgImportConfirm}
           </button>
         </div>
       </div>

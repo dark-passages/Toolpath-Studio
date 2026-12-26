@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   AlertTriangle,
-  Download,
   FolderOpen,
   Maximize2,
   Minimize2,
@@ -42,6 +41,7 @@ import type {
 import packageJson from '../package.json';
 import { calculateFeedsAndSpeeds } from './utils/feedsCalculator';
 import { generateGCodeAndToolpath } from './utils/gcodeGenerator';
+import type { ToolpathWorkerRequest, ToolpathWorkerResponse } from './workers/toolpathWorker';
 import { parseDxfDocument } from './utils/dxfParser';
 import { mergeImportedDrawings, splitMergedPathId } from './utils/drawingMerge';
 import {
@@ -54,6 +54,7 @@ import {
   parseSvgDocument,
   runPathDiagnostics,
 } from './utils/svgParser';
+import { BrandLogoController } from './components/BrandLogo';
 import { CanvasViewport } from './components/CanvasViewport';
 import { DiagnosticsView } from './components/DiagnosticsView';
 import { ImageImportModal } from './components/ImageImportModal';
@@ -63,6 +64,14 @@ import { SidebarPanel } from './components/SidebarPanel';
 import { SimulationBar } from './components/SimulationBar';
 import { solveTableGeometry, TableConfiguratorView } from './components/TableConfiguratorView';
 import { UpdatesView } from './components/UpdatesView';
+import { LanguageProvider } from './i18n/LanguageContext';
+import {
+  isAppLanguage,
+  LANGUAGE_OPTIONS,
+  LANGUAGE_STORAGE_KEY,
+  TRANSLATIONS,
+  type AppLanguage,
+} from './i18n/translations';
 
 const STORAGE_CUSTOM_MATERIALS = 'toolpath_studio_custom_materials_v2';
 const STORAGE_CUSTOM_TOOLS = 'toolpath_studio_custom_tools_v2';
@@ -132,7 +141,10 @@ function clampSettingsToMachine(
 export default function App() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const configFileInputRef = useRef<HTMLInputElement>(null);
+  const logoSlotRef = useRef<HTMLSpanElement>(null);
   const imageLoadTokenRef = useRef(0);
+  const [isInitialLoading, setIsInitialLoading] = useState(true);
+  const [isCalculatingToolpath, setIsCalculatingToolpath] = useState(false);
   const [configNotice, setConfigNotice] = useState<{ kind: 'success' | 'error'; message: string } | null>(null);
   const noticeTimerRef = useRef<number | null>(null);
 
@@ -140,6 +152,16 @@ export default function App() {
   const [theme, setTheme] = useState<'dark' | 'light'>(() =>
     readStorage<'dark' | 'light'>(STORAGE_THEME, 'dark')
   );
+  const [lang, setLang] = useState<AppLanguage>(() => {
+    try {
+      const saved = localStorage.getItem(LANGUAGE_STORAGE_KEY);
+      if (isAppLanguage(saved)) return saved;
+    } catch {
+      // ignore storage errors
+    }
+    return 'en';
+  });
+  const t = TRANSLATIONS[lang];
 
   useEffect(() => {
     const root = document.documentElement;
@@ -151,6 +173,15 @@ export default function App() {
       // ignore storage errors
     }
   }, [theme]);
+
+  useEffect(() => {
+    document.documentElement.lang = lang;
+    try {
+      localStorage.setItem(LANGUAGE_STORAGE_KEY, lang);
+    } catch {
+      // ignore storage errors
+    }
+  }, [lang]);
   const [machine, setMachine] = useState<MachineProfile>(() => {
     const saved = readStorage<Partial<MachineProfile>>(STORAGE_MACHINE, {});
     const baseProfile = getDeviceProfileById(saved.id);
@@ -379,24 +410,185 @@ export default function App() {
     ]
   );
 
-  // Processed dithered image layer + raster engraving runs
-  const processedImage = useMemo(
-    () => (imageLayer && imageElement ? processImageToLayer(imageElement, imageLayer) : null),
-    [imageLayer, imageElement]
-  );
-
-  // Live toolpath & G-code generation
-  const toolpath = useMemo(
-    () =>
-      generateGCodeAndToolpath({
+  // Processed dithered image layer + live toolpath & G-code generation
+  const prevImageInputsRef = useRef<{
+    imageLayer: ImageLayerState | null;
+    imageElement: HTMLImageElement | null;
+  }>({ imageLayer, imageElement });
+  const [calcState, setCalcState] = useState(() => {
+    const initialImg =
+      imageLayer && imageElement ? processImageToLayer(imageElement, imageLayer) : null;
+    return {
+      processedImage: initialImg,
+      toolpath: generateGCodeAndToolpath({
         paths: svgDoc.paths,
         settings,
         tool: activeTool,
         machine,
-        imageLayer: processedImage,
+        imageLayer: initialImg,
       }),
-    [svgDoc.paths, settings, activeTool, machine, processedImage]
-  );
+    };
+  });
+  const hasMountedCalcRef = useRef(false);
+  const cachedProcessedImageRef = useRef(calcState.processedImage);
+  const toolpathWorkerRef = useRef<Worker | null>(null);
+  const calcRequestIdRef = useRef(0);
+  const pendingCalcRef = useRef<{
+    id: number;
+    startedAt: number;
+    processedImage: ReturnType<typeof processImageToLayer> | null;
+    hideTimer: number | null;
+  } | null>(null);
+  const { processedImage, toolpath } = calcState;
+
+  // Initial splash: shrink centered logo smoothly into the header icon slot after first paint
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setIsInitialLoading(false);
+    }, 650);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  // Persistent Web Worker for non-blocking toolpath generation (keeps logo animation at 60fps)
+  useEffect(() => {
+    let worker: Worker | null = null;
+    try {
+      worker = new Worker(new URL('./workers/toolpathWorker.ts', import.meta.url), {
+        type: 'module',
+      });
+      worker.onmessage = (event: MessageEvent<ToolpathWorkerResponse>) => {
+        const { id, result, error } = event.data;
+        const pending = pendingCalcRef.current;
+        if (!pending || id !== calcRequestIdRef.current) return;
+        if (result && !error) {
+          setCalcState({ processedImage: pending.processedImage, toolpath: result });
+        }
+        const minVisibleMs = 420;
+        const remaining = Math.max(0, minVisibleMs - (performance.now() - pending.startedAt));
+        if (pending.hideTimer !== null) {
+          window.clearTimeout(pending.hideTimer);
+        }
+        pending.hideTimer = window.setTimeout(() => {
+          if (pendingCalcRef.current?.id === id) {
+            pendingCalcRef.current = null;
+            setIsCalculatingToolpath(false);
+          }
+        }, remaining);
+      };
+      worker.onerror = () => {
+        if (pendingCalcRef.current && pendingCalcRef.current.id === calcRequestIdRef.current) {
+          pendingCalcRef.current = null;
+          setIsCalculatingToolpath(false);
+        }
+      };
+      toolpathWorkerRef.current = worker;
+    } catch {
+      toolpathWorkerRef.current = null;
+    }
+
+    return () => {
+      if (pendingCalcRef.current?.hideTimer != null) {
+        window.clearTimeout(pendingCalcRef.current.hideTimer);
+      }
+      pendingCalcRef.current = null;
+      worker?.terminate();
+      toolpathWorkerRef.current = null;
+    };
+  }, []);
+
+  // Recalculate raster preview & dispatch toolpath generation to the Web Worker
+  useEffect(() => {
+    if (!hasMountedCalcRef.current) {
+      hasMountedCalcRef.current = true;
+      return;
+    }
+
+    const reqId = ++calcRequestIdRef.current;
+    const startedAt = performance.now();
+    if (pendingCalcRef.current?.hideTimer != null) {
+      window.clearTimeout(pendingCalcRef.current.hideTimer);
+    }
+    setIsCalculatingToolpath(true);
+
+    let cancelled = false;
+    let fallbackTimer = 0;
+
+    // Brief debounce batches rapid slider tweaks cleanly into one worker job
+    const debounceTimer = window.setTimeout(() => {
+      if (cancelled || reqId !== calcRequestIdRef.current) return;
+      const prevImg = prevImageInputsRef.current;
+      let nextProcessed = cachedProcessedImageRef.current;
+      if (prevImg.imageLayer !== imageLayer || prevImg.imageElement !== imageElement) {
+        nextProcessed =
+          imageLayer && imageElement ? processImageToLayer(imageElement, imageLayer) : null;
+        prevImageInputsRef.current = { imageLayer, imageElement };
+        cachedProcessedImageRef.current = nextProcessed;
+      }
+
+      const serializableImage = nextProcessed
+        ? {
+            layer: nextProcessed.layer,
+            widthMm: nextProcessed.widthMm,
+            heightMm: nextProcessed.heightMm,
+            runs: nextProcessed.runs,
+          }
+        : null;
+
+      pendingCalcRef.current = {
+        id: reqId,
+        startedAt,
+        processedImage: nextProcessed,
+        hideTimer: null,
+      };
+
+      const worker = toolpathWorkerRef.current;
+      if (worker) {
+        const message: ToolpathWorkerRequest = {
+          id: reqId,
+          paths: svgDoc.paths,
+          settings,
+          tool: activeTool,
+          machine,
+          imageLayer: serializableImage,
+        };
+        try {
+          worker.postMessage(message);
+          return;
+        } catch {
+          // fall through to main-thread fallback
+        }
+      }
+
+      fallbackTimer = window.setTimeout(() => {
+        if (cancelled || reqId !== calcRequestIdRef.current) return;
+        const nextToolpath = generateGCodeAndToolpath({
+          paths: svgDoc.paths,
+          settings,
+          tool: activeTool,
+          machine,
+          imageLayer: serializableImage,
+        });
+        if (cancelled || reqId !== calcRequestIdRef.current) return;
+        setCalcState({ processedImage: nextProcessed, toolpath: nextToolpath });
+        const remaining = Math.max(0, 420 - (performance.now() - startedAt));
+        const pending = pendingCalcRef.current;
+        if (pending && pending.id === reqId) {
+          pending.hideTimer = window.setTimeout(() => {
+            if (pendingCalcRef.current?.id === reqId) {
+              pendingCalcRef.current = null;
+              setIsCalculatingToolpath(false);
+            }
+          }, remaining);
+        }
+      }, 0);
+    }, 50);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(debounceTimer);
+      window.clearTimeout(fallbackTimer);
+    };
+  }, [svgDoc.paths, settings, activeTool, machine, imageLayer, imageElement]);
 
   // Clamp simulation time when toolpath regenerates
   useEffect(() => {
@@ -926,6 +1118,7 @@ export default function App() {
       appVersion: packageJson.version,
       savedAt: new Date().toISOString(),
       theme,
+      lang,
       machine,
       tableProfiles,
       activeTableId,
@@ -949,9 +1142,9 @@ export default function App() {
       a.click();
       document.body.removeChild(a);
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-      showConfigNotice('success', 'Project saved');
+      showConfigNotice('success', t.projectSaved);
     } catch {
-      showConfigNotice('error', 'Failed to save project');
+      showConfigNotice('error', t.projectSaveFailed);
     }
   };
 
@@ -966,12 +1159,16 @@ export default function App() {
         parsed.format !== 'toolpath-studio-project' ||
         parsed.version !== 1
       ) {
-        showConfigNotice('error', 'Invalid or unsupported project file');
+        showConfigNotice('error', t.projectInvalid);
         return;
       }
 
       if (parsed.theme === 'dark' || parsed.theme === 'light') {
         setTheme(parsed.theme);
+      }
+
+      if (isAppLanguage(parsed.lang)) {
+        setLang(parsed.lang);
       }
 
       if (parsed.projection === '2d' || parsed.projection === 'iso') {
@@ -1043,7 +1240,7 @@ export default function App() {
         img.onerror = () => {
           if (imageLoadTokenRef.current === token) {
             setImageElement(null);
-            showConfigNotice('error', 'Project loaded, but raster image could not be decoded');
+            showConfigNotice('error', t.projectImageDecodeError);
           }
         };
         img.src = layer.dataUrl;
@@ -1074,13 +1271,14 @@ export default function App() {
       setIsPlaying(false);
       setSimTimeSec(0);
       setFitTrigger((n) => n + 1);
-      showConfigNotice('success', `Loaded ${file.name}`);
+      showConfigNotice('success', `${t.projectLoadedPrefix} ${file.name}`);
     } catch {
-      showConfigNotice('error', 'Could not read project file');
+      showConfigNotice('error', t.projectReadError);
     }
   };
 
   return (
+    <LanguageProvider lang={lang} setLang={setLang}>
     <div className="h-screen w-screen overflow-hidden flex flex-col bg-[#0f1115] text-slate-100">
       <input
         ref={fileInputRef}
@@ -1153,6 +1351,13 @@ export default function App() {
         />
       )}
 
+      <BrandLogoController
+        slotRef={logoSlotRef}
+        isCentered={isInitialLoading || isCalculatingToolpath}
+        label={isInitialLoading ? t.loadingWorkspace : t.calculatingToolpaths}
+        theme={theme}
+      />
+
       {/* Unified single-row app & workspace menu bar */}
       <header className="h-12 shrink-0 px-3.5 border-b border-[#262b36] bg-[#14171d] grid grid-cols-[1fr_auto_1fr] items-center gap-3 overflow-x-auto">
         <div className="flex items-center gap-2 shrink-0 justify-self-start">
@@ -1162,8 +1367,13 @@ export default function App() {
               e.preventDefault();
               setActiveTab('workspace');
             }}
-            className="flex items-baseline gap-1.5 text-sm font-bold tracking-tight text-slate-100 whitespace-nowrap shrink-0"
+            className="flex items-center gap-2 text-sm font-bold tracking-tight text-slate-100 whitespace-nowrap shrink-0"
           >
+            <span
+              ref={logoSlotRef}
+              className="inline-block w-[22px] h-[22px] shrink-0"
+              aria-hidden="true"
+            />
             <span>Toolpath Studio</span>
             <span className="text-[11px] font-mono font-normal text-slate-400">
               v{packageJson.version}
@@ -1174,7 +1384,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => setLeftOpen((v) => !v)}
-              title={leftOpen ? 'Hide design sidebar' : 'Show design sidebar'}
+              title={leftOpen ? t.hideDesignSidebar : t.showDesignSidebar}
               className={`p-1.5 rounded-md border transition-colors shrink-0 ${
                 leftOpen
                   ? 'bg-[#262b36] border-[#323846] text-slate-100'
@@ -1190,45 +1400,45 @@ export default function App() {
           <button
             type="button"
             onClick={handleSaveConfig}
-            title="Save project (JSON)"
-            aria-label="Save project"
+            title={t.saveProjectTitle}
+            aria-label={t.saveProjectTitle}
             className="px-2 py-1 rounded-md border border-[#323846] bg-[#1b2029] hover:bg-[#262c38] text-slate-200 text-[11px] font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
           >
             <Save className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-            Save
+            {t.save}
           </button>
           <button
             type="button"
             onClick={() => configFileInputRef.current?.click()}
-            title="Load project (JSON)"
-            aria-label="Load project"
+            title={t.loadProjectTitle}
+            aria-label={t.loadProjectTitle}
             className="px-2 py-1 rounded-md border border-[#323846] bg-[#1b2029] hover:bg-[#262c38] text-slate-200 text-[11px] font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
           >
             <FolderOpen className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-            Load
+            {t.load}
           </button>
         </div>
 
         <nav className="flex items-center justify-center gap-4 text-xs font-medium justify-self-center">
           {(
             [
-              { id: 'workspace', label: 'Workspace' },
+              { id: 'workspace', label: t.navWorkspace },
               ...(machine.supportsTableConfigurator
-                ? [{ id: 'table' as AppTab, label: 'Table' }]
+                ? [{ id: 'table' as AppTab, label: t.navTable }]
                 : []),
-              { id: 'materials', label: 'Materials' },
+              { id: 'materials', label: t.navMaterials },
               ...(errCount + warnCount > 0 || activeTab === 'diagnostics'
                 ? [
                     {
                       id: 'diagnostics' as AppTab,
                       label:
                         errCount + warnCount > 0
-                          ? `Diagnostics (${errCount + warnCount})`
-                          : 'Diagnostics',
+                          ? `${t.navDiagnostics} (${errCount + warnCount})`
+                          : t.navDiagnostics,
                     },
                   ]
                 : []),
-              { id: 'updates', label: 'Device' },
+              { id: 'updates', label: t.navDevice },
             ] as { id: AppTab; label: string }[]
           ).map((item) => (
             <button
@@ -1263,21 +1473,21 @@ export default function App() {
                     <AlertTriangle className="w-3.5 h-3.5" />
                   )}
                   {errCount > 0
-                    ? `${errCount} err`
-                    : `${warnCount} warn`}
+                    ? `${errCount} ${t.errShort}`
+                    : `${warnCount} ${t.warnShort}`}
                 </button>
               )}
 
               <button
                 onClick={handleToggleFullscreen}
-                title={isFullscreen ? 'Exit fullscreen' : 'Maximize full screen'}
+                title={isFullscreen ? t.exitFullscreen : t.maximizeFullscreen}
                 className="p-1.5 rounded-md border border-transparent text-slate-300 hover:text-white hover:bg-[#1f2430] transition-colors"
               >
                 {isFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
               </button>
               <button
                 onClick={() => setRightOpen((v) => !v)}
-                title={rightOpen ? 'Hide inspector panel' : 'Show inspector panel'}
+                title={rightOpen ? t.hideInspectorPanel : t.showInspectorPanel}
                 className={`p-1.5 rounded-md border transition-colors ${
                   rightOpen
                     ? 'bg-[#262b36] border-[#323846] text-slate-100'
@@ -1295,8 +1505,8 @@ export default function App() {
           <button
             type="button"
             onClick={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
-            title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-            aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+            title={theme === 'dark' ? t.switchToLightMode : t.switchToDarkMode}
+            aria-label={theme === 'dark' ? t.switchToLightMode : t.switchToDarkMode}
             className="p-1.5 rounded-md border border-[#323846] bg-[#1f2430] hover:bg-[#2a3140] text-slate-200 transition-colors shrink-0"
           >
             {theme === 'dark' ? (
@@ -1306,13 +1516,33 @@ export default function App() {
             )}
           </button>
 
-          <button
-            onClick={handleExportGCode}
-            className="px-3 py-1.5 bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-xs rounded-md flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
+          {/* Language selector (English / 中文 / 日本語) */}
+          <div
+            role="group"
+            aria-label={t.languageSelectorLabel}
+            className="flex items-center gap-0.5 bg-[#0f1115] border border-[#323846] rounded-md p-0.5 shrink-0"
           >
-            <Download className="w-3.5 h-3.5" />
-            Export G-Code
-          </button>
+            {LANGUAGE_OPTIONS.map((option) => {
+              const active = lang === option.code;
+              return (
+                <button
+                  key={option.code}
+                  type="button"
+                  onClick={() => setLang(option.code)}
+                  title={option.nativeName}
+                  aria-label={option.nativeName}
+                  aria-pressed={active}
+                  className={`px-2 py-1 text-[11px] font-medium rounded transition-colors whitespace-nowrap shrink-0 ${
+                    active
+                      ? 'bg-amber-500 text-slate-950 font-semibold'
+                      : 'text-slate-300 hover:text-white hover:bg-[#1f2430]'
+                  }`}
+                >
+                  {option.label}
+                </button>
+              );
+            })}
+          </div>
         </div>
       </header>
 
@@ -1903,6 +2133,7 @@ export default function App() {
                 onUpdateSettings={(patch) =>
                   setSettings((prev) => ({ ...prev, ...patch }))
                 }
+                onExportGCode={handleExportGCode}
               />
             )}
           </div>
@@ -2046,5 +2277,6 @@ export default function App() {
         />
       )}
     </div>
+    </LanguageProvider>
   );
 }
