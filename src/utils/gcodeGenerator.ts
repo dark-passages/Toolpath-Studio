@@ -1312,6 +1312,182 @@ function orderOpenPolylinesNearest(
   return ordered;
 }
 
+function bboxMinDistSq(b: PolyBounds, x: number, y: number): number {
+  const dx = x < b.minX ? b.minX - x : x > b.maxX ? x - b.maxX : 0;
+  const dy = y < b.minY ? b.minY - y : y > b.maxY ? y - b.maxY : 0;
+  return dx * dx + dy * dy;
+}
+
+interface FlatOptimizableStroke {
+  pts: Point2D[];
+  isClosed: boolean;
+  isRoundTrip: boolean;
+  bbox: PolyBounds;
+}
+
+/**
+ * Globally optimize an unordered set of pen/laser-engrave strokes (no inner-first constraint):
+ * 1. Fast bbox-pruned nearest-neighbor tour from (startX, startY) with exact entry-point selection.
+ * 2. Open-path (or return-to-home) 2-opt untangling to further reduce rapid travel.
+ * 3. Final sequential entry-point / direction re-optimization along the resulting tour.
+ */
+function optimizeFlatStrokes<T extends FlatOptimizableStroke>(
+  strokes: T[],
+  startX: number,
+  startY: number,
+  returnHome?: Point2D | null
+): T[] {
+  const n = strokes.length;
+  if (n === 0) return [];
+  if (n === 1) {
+    const s = strokes[0];
+    const opt = s.isClosed
+      ? optimizeClosedEntry(s.pts, startX, startY)
+      : optimizeOpenEntry(s.pts, startX, startY);
+    return [{ ...s, pts: opt.poly }];
+  }
+
+  // 1. Greedy nearest-neighbor using O(1) swap-remove and bbox lower-bound pruning
+  const pool: T[] = strokes.slice();
+  const tour: T[] = new Array(n);
+  let rx = startX;
+  let ry = startY;
+
+  for (let step = 0; step < n; step++) {
+    let bestIdx = 0;
+    let bestDistSq = Infinity;
+    let bestPoly = pool[0].pts;
+
+    for (let i = 0; i < pool.length; i++) {
+      const cand = pool[i];
+      if (bboxMinDistSq(cand.bbox, rx, ry) >= bestDistSq) continue;
+      const opt = cand.isClosed
+        ? optimizeClosedEntry(cand.pts, rx, ry)
+        : optimizeOpenEntry(cand.pts, rx, ry);
+      if (opt.distSq < bestDistSq) {
+        bestDistSq = opt.distSq;
+        bestIdx = i;
+        bestPoly = opt.poly;
+      }
+    }
+
+    const chosen = pool[bestIdx];
+    const lastIdx = pool.length - 1;
+    pool[bestIdx] = pool[lastIdx];
+    pool.pop();
+
+    const orderedStroke: T = { ...chosen, pts: bestPoly };
+    tour[step] = orderedStroke;
+    const exit = chosen.isRoundTrip ? bestPoly[0] : bestPoly[bestPoly.length - 1];
+    rx = exit.x;
+    ry = exit.y;
+  }
+
+  // 2. Fast 2-opt untangling on stroke endpoints (bounded for very large hatch sets)
+  if (n >= 3 && n <= 1500) {
+    const startsX = new Float64Array(n);
+    const startsY = new Float64Array(n);
+    const endsX = new Float64Array(n);
+    const endsY = new Float64Array(n);
+
+    for (let i = 0; i < n; i++) {
+      const s = tour[i];
+      const p0 = s.pts[0];
+      const p1 = s.isRoundTrip ? p0 : s.pts[s.pts.length - 1];
+      startsX[i] = p0.x;
+      startsY[i] = p0.y;
+      endsX[i] = p1.x;
+      endsY[i] = p1.y;
+    }
+
+    const dist = (ax: number, ay: number, bx: number, by: number) => Math.hypot(bx - ax, by - ay);
+    const hasHome = Boolean(returnHome);
+    const hx = returnHome?.x ?? 0;
+    const hy = returnHome?.y ?? 0;
+    const maxPasses = Math.min(8, Math.max(2, Math.ceil(360 / Math.max(1, n))));
+
+    for (let pass = 0; pass < maxPasses; pass++) {
+      let improved = false;
+      for (let i = 0; i < n - 1; i++) {
+        const ax = i === 0 ? startX : endsX[i - 1];
+        const ay = i === 0 ? startY : endsY[i - 1];
+        const dA = dist(ax, ay, startsX[i], startsY[i]);
+
+        for (let j = i + 1; j < n; j++) {
+          const dANew = dist(ax, ay, endsX[j], endsY[j]);
+          let delta: number;
+          if (j < n - 1) {
+            const dx = startsX[j + 1];
+            const dy = startsY[j + 1];
+            delta = dANew + dist(startsX[i], startsY[i], dx, dy) - (dA + dist(endsX[j], endsY[j], dx, dy));
+          } else if (hasHome) {
+            delta = dANew + dist(startsX[i], startsY[i], hx, hy) - (dA + dist(endsX[j], endsY[j], hx, hy));
+          } else {
+            delta = dANew - dA;
+          }
+
+          if (delta < -0.05) {
+            // Reverse tour[i..j] and flip each reversed stroke's entry/exit endpoints
+            let lo = i;
+            let hi = j;
+            while (lo < hi) {
+              const tmpS = tour[lo];
+              tour[lo] = tour[hi];
+              tour[hi] = tmpS;
+
+              const tmpSx = startsX[lo];
+              const tmpSy = startsY[lo];
+              const tmpEx = endsX[lo];
+              const tmpEy = endsY[lo];
+
+              startsX[lo] = endsX[hi];
+              startsY[lo] = endsY[hi];
+              endsX[lo] = startsX[hi];
+              endsY[lo] = startsY[hi];
+
+              startsX[hi] = tmpEx;
+              startsY[hi] = tmpEy;
+              endsX[hi] = tmpSx;
+              endsY[hi] = tmpSy;
+
+              lo++;
+              hi--;
+            }
+            if (lo === hi) {
+              const tmpSx = startsX[lo];
+              const tmpSy = startsY[lo];
+              startsX[lo] = endsX[lo];
+              startsY[lo] = endsY[lo];
+              endsX[lo] = tmpSx;
+              endsY[lo] = tmpSy;
+            }
+            improved = true;
+            break;
+          }
+        }
+        if (improved) break;
+      }
+      if (!improved) break;
+    }
+
+    // 3. Re-optimize exact seam / direction along the improved tour
+    let curRx = startX;
+    let curRy = startY;
+    for (let i = 0; i < n; i++) {
+      const s = tour[i];
+      const opt = s.isClosed
+        ? optimizeClosedEntry(s.pts, curRx, curRy)
+        : optimizeOpenEntry(s.pts, curRx, curRy);
+      tour[i] = { ...s, pts: opt.poly };
+      const exit = s.isRoundTrip ? opt.poly[0] : opt.poly[opt.poly.length - 1];
+      curRx = exit.x;
+      curRy = exit.y;
+    }
+  }
+
+  return tour;
+}
+
 function isInTabWindow(
   distAlong: number,
   totalLen: number,
@@ -1867,35 +2043,62 @@ export function generateGCodeAndToolpath(params: {
   }
 
   // Compute strict containment depth (how many closed contours enclose each item)
-  // so all inner paths cut before outer contours and the piece stays solid as long as possible.
+  // so inner paths cut before outer contours and the piece stays solid as long as possible.
+  // Note:
+  //  - 'route': inner-to-outer across all closed contours.
+  //  - 'laser': all engraving finishes first (fully optimized, no inner-first rule),
+  //             then cut lines run inner-to-outer (nesting computed against cut contours only).
+  //  - 'draw':  no inner-first rule (fully optimized across all strokes).
   const closedContainers = workItems.filter((it) => it.path.isClosed && it.closedRing.length >= 3 && it.area > 0.01);
-  for (const item of workItems) {
-    let depth = 0;
-    for (const outer of closedContainers) {
-      if (outer.path.id === item.path.id) continue;
-      if (isPolyContainedIn(item.worldPts, item.bbox, item.area, outer.closedRing, outer.bbox, outer.area)) {
-        depth++;
-      }
-    }
-    item.nestingDepth = depth;
-
-    if (settings.operation === 'route') {
-      if (!item.path.isClosed) {
-        item.opTier = 2;
-      } else if (item.side === 'pocket' || item.side === 'center') {
-        item.opTier = 0;
-      } else if (item.side === 'inside') {
-        item.opTier = 1;
-      } else if (item.side === 'on') {
-        item.opTier = 2;
-      } else {
-        item.opTier = 3; // outside perimeter cuts last within each nesting level
-      }
-    } else if (settings.operation === 'laser') {
+  if (settings.operation === 'laser') {
+    for (const item of workItems) {
       const pathTask = item.path.overrideLaserTask ?? settings.laserTask;
       item.opTier = pathTask === 'engrave' ? 0 : 1;
-    } else {
-      item.opTier = 0;
+    }
+    const laserCutContainers = workItems.filter(
+      (it) => it.opTier === 1 && it.path.isClosed && it.closedRing.length >= 3 && it.area > 0.01
+    );
+    for (const item of workItems) {
+      if (item.opTier === 0) {
+        item.nestingDepth = 0;
+        continue;
+      }
+      let depth = 0;
+      for (const outer of laserCutContainers) {
+        if (outer.path.id === item.path.id) continue;
+        if (isPolyContainedIn(item.worldPts, item.bbox, item.area, outer.closedRing, outer.bbox, outer.area)) {
+          depth++;
+        }
+      }
+      item.nestingDepth = depth;
+    }
+  } else {
+    for (const item of workItems) {
+      if (settings.operation === 'route') {
+        let depth = 0;
+        for (const outer of closedContainers) {
+          if (outer.path.id === item.path.id) continue;
+          if (isPolyContainedIn(item.worldPts, item.bbox, item.area, outer.closedRing, outer.bbox, outer.area)) {
+            depth++;
+          }
+        }
+        item.nestingDepth = depth;
+
+        if (!item.path.isClosed) {
+          item.opTier = 2;
+        } else if (item.side === 'pocket' || item.side === 'center') {
+          item.opTier = 0;
+        } else if (item.side === 'inside') {
+          item.opTier = 1;
+        } else if (item.side === 'on') {
+          item.opTier = 2;
+        } else {
+          item.opTier = 3; // outside perimeter cuts last within each nesting level
+        }
+      } else {
+        item.nestingDepth = 0;
+        item.opTier = 0;
+      }
     }
   }
 
@@ -1941,8 +2144,346 @@ export function generateGCodeAndToolpath(params: {
   const jobCenterX = jobMinX !== Infinity ? (jobMinX + jobMaxX) / 2 : 0;
   const jobCenterY = jobMinY !== Infinity ? (jobMinY + jobMaxY) / 2 : 0;
 
-  // Group items by (nestingDepth DESC, opTier ASC)
+  // Helper to collect nested closed sibling polygons strictly inside a hatched contour as holes
+  const getHatchHolePolys = (item: PathWorkItem): Point2D[][] => {
+    const outerArea = item.area;
+    const holePolys: Point2D[][] = [];
+    for (const other of closedContainers) {
+      if (other.path.id === item.path.id) continue;
+      if (
+        isPolyContainedIn(
+          other.worldPts,
+          other.bbox,
+          other.area,
+          item.closedRing,
+          item.bbox,
+          outerArea
+        )
+      ) {
+        holePolys.push(other.worldPts);
+      }
+    }
+    return holePolys;
+  };
+
+  const homePoint: Point2D | null = settings.returnHomeOnFinish
+    ? { x: -gcodeShift.x, y: -gcodeShift.y }
+    : null;
+
   const remainingItems = workItems.filter((it) => !consumedVCarveHoleIds.has(it.path.id));
+
+  if (settings.operation === 'draw') {
+    // Pen Plot / Draw mode — matches original Gordix Draw Converter format:
+    // No inner-first constraint; optimize all hatch and outline strokes globally.
+    const simZUp = 4;
+    const simZDown = 0;
+
+    interface DrawStrokeTask extends FlatOptimizableStroke {
+      pathId: string;
+      feedXY: number;
+      roundedFeed: number;
+      strokeS: number;
+      includeSOnMove: boolean;
+    }
+
+    const drawTasks: DrawStrokeTask[] = [];
+    for (const item of remainingItems) {
+      const { path, worldPts, pathFeedXY, pathHatch, pathOutline } = item;
+      const roundedFeed = Math.round(pathFeedXY);
+      const pathGrayscale = path.overrideDrawGrayscale ?? settings.drawGrayscale;
+      const pathMinS = path.overrideDrawGrayscaleMinS ?? settings.drawGrayscaleMinS;
+      const pathMaxS = path.overrideDrawGrayscaleMaxS ?? settings.drawGrayscaleMaxS;
+      const penS = pathGrayscale ? getColorPenS(pathMinS, pathMaxS, path.strokeColor) : 255;
+      const pathHatchPenS = Math.max(
+        0,
+        Math.min(255, Math.round(path.overrideHatchPenS ?? settings.hatchPenS ?? penS))
+      );
+
+      if (pathHatch && path.isClosed) {
+        const rawHatches = generateHatchLines(
+          worldPts,
+          path.overrideHatchSpacingMm ?? settings.hatchSpacingMm,
+          path.overrideHatchAngleDeg ?? settings.hatchAngleDeg,
+          getHatchHolePolys(item)
+        );
+        for (const seg of rawHatches) {
+          if (seg.length < 2) continue;
+          drawTasks.push({
+            pts: seg,
+            isClosed: false,
+            isRoundTrip: false,
+            bbox: computePolyBounds(seg),
+            pathId: path.id,
+            feedXY: pathFeedXY,
+            roundedFeed,
+            strokeS: pathHatchPenS,
+            includeSOnMove: true,
+          });
+        }
+      }
+
+      if (pathOutline) {
+        drawTasks.push({
+          pts: worldPts,
+          isClosed: path.isClosed,
+          isRoundTrip: path.isClosed,
+          bbox: item.bbox,
+          pathId: path.id,
+          feedXY: pathFeedXY,
+          roundedFeed,
+          strokeS: penS,
+          includeSOnMove: false,
+        });
+      }
+    }
+
+    const optimizedDrawTasks = optimizeFlatStrokes(drawTasks, curX, curY, homePoint);
+    for (const task of optimizedDrawTasks) {
+      const { pts, pathId, feedXY: taskFeed, roundedFeed, strokeS, includeSOnMove } = task;
+      if (pts.length < 2) continue;
+      const start = pts[0];
+      curZ = simZUp;
+      emitMove(
+        'rapid',
+        start.x,
+        start.y,
+        simZUp,
+        rapidXY,
+        0,
+        0,
+        pathId,
+        `G0 X${fmtDraw(toGcodeX(start.x))} Y${fmtDraw(toGcodeY(start.y + penCarriageShiftY))}`
+      );
+      if (roundedFeed !== lastDrawFeed) {
+        emitLine(`G1 F${roundedFeed}`);
+        lastDrawFeed = roundedFeed;
+      }
+      emitLine(`M03 S${strokeS}`);
+      curZ = simZDown;
+      const emitS = includeSOnMove || pts.length === 2;
+      for (let i = 1; i < pts.length; i++) {
+        const pt = pts[i];
+        const yGcode = pt.y + penCarriageShiftY;
+        emitMove(
+          'cut',
+          pt.x,
+          pt.y,
+          simZDown,
+          taskFeed,
+          strokeS,
+          0,
+          pathId,
+          emitS
+            ? `G1 X${fmtDraw(toGcodeX(pt.x))} Y${fmtDraw(toGcodeY(yGcode))} S${strokeS}`
+            : `G1 X${fmtDraw(toGcodeX(pt.x))} Y${fmtDraw(toGcodeY(yGcode))}`
+        );
+      }
+      emitLine('M05');
+      curZ = simZUp;
+    }
+  } else if (settings.operation === 'laser') {
+    // Laser mode:
+    //  Stage 0: ALL engraving (engrave outlines + all hatch fills) fully optimized without inner-first order.
+    //  Stage 1: ALL cut lines strictly AFTER engraving, ordered inner-to-outer (nestingDepth DESC).
+    const emitLaserStrokeForItem = (
+      pathId: string,
+      pts: Point2D[],
+      strokeLaserS: number,
+      taskFeed: number,
+      roundedFeed: number,
+      pIdx: number,
+      forceRapid = false,
+      includeSOnTwoPoint = false
+    ) => {
+      if (pts.length < 2) return;
+      const start = pts[0];
+      const needsRapid = forceRapid || Math.hypot(start.x - curX, start.y - curY) > 0.01;
+      if (needsRapid) {
+        emitMove(
+          'rapid',
+          start.x,
+          start.y,
+          0,
+          rapidXY,
+          0,
+          pIdx,
+          pathId,
+          useDynamicLaser
+            ? `G0 X${fmtDraw(toGcodeX(start.x))} Y${fmtDraw(toGcodeY(start.y))} S0`
+            : `G0 X${fmtDraw(toGcodeX(start.x))} Y${fmtDraw(toGcodeY(start.y))}`
+        );
+      }
+      if (roundedFeed !== lastLaserFeed) {
+        emitLine(`G1 F${roundedFeed}`);
+        lastLaserFeed = roundedFeed;
+      }
+      if (useDynamicLaser) {
+        for (let i = 1; i < pts.length; i++) {
+          const pt = pts[i];
+          emitMove(
+            'cut',
+            pt.x,
+            pt.y,
+            0,
+            taskFeed,
+            strokeLaserS,
+            pIdx,
+            pathId,
+            `G1 X${fmtDraw(toGcodeX(pt.x))} Y${fmtDraw(toGcodeY(pt.y))} S${strokeLaserS}`
+          );
+        }
+      } else {
+        emitLine(`M03 S${strokeLaserS}`);
+        const emitS = includeSOnTwoPoint || pts.length === 2;
+        for (let i = 1; i < pts.length; i++) {
+          const pt = pts[i];
+          emitMove(
+            'cut',
+            pt.x,
+            pt.y,
+            0,
+            taskFeed,
+            strokeLaserS,
+            pIdx,
+            pathId,
+            emitS
+              ? `G1 X${fmtDraw(toGcodeX(pt.x))} Y${fmtDraw(toGcodeY(pt.y))} S${strokeLaserS}`
+              : `G1 X${fmtDraw(toGcodeX(pt.x))} Y${fmtDraw(toGcodeY(pt.y))}`
+          );
+        }
+        emitLine('M05');
+      }
+    };
+
+    interface LaserEngraveTask extends FlatOptimizableStroke {
+      pathId: string;
+      feedXY: number;
+      roundedFeed: number;
+      laserS: number;
+      passes: number;
+      includeSOnTwoPoint: boolean;
+    }
+
+    const engraveTasks: LaserEngraveTask[] = [];
+    const cutItems: PathWorkItem[] = [];
+
+    for (const item of remainingItems) {
+      const { path, worldPts, pathFeedXY, pathPassCount, pathLaserS, pathHatch, pathOutline, pathHatchLaserS } = item;
+      const roundedFeed = Math.round(pathFeedXY);
+
+      if (pathHatch && path.isClosed) {
+        const rawHatches = generateHatchLines(
+          worldPts,
+          path.overrideHatchSpacingMm ?? settings.hatchSpacingMm,
+          path.overrideHatchAngleDeg ?? settings.hatchAngleDeg,
+          getHatchHolePolys(item)
+        );
+        for (const seg of rawHatches) {
+          if (seg.length < 2) continue;
+          engraveTasks.push({
+            pts: seg,
+            isClosed: false,
+            isRoundTrip: false,
+            bbox: computePolyBounds(seg),
+            pathId: path.id,
+            feedXY: pathFeedXY,
+            roundedFeed,
+            laserS: pathHatchLaserS,
+            passes: 1,
+            includeSOnTwoPoint: true,
+          });
+        }
+      }
+
+      if (item.opTier === 0) {
+        if (pathOutline) {
+          engraveTasks.push({
+            pts: worldPts,
+            isClosed: path.isClosed,
+            isRoundTrip: path.isClosed || pathPassCount % 2 === 0,
+            bbox: item.bbox,
+            pathId: path.id,
+            feedXY: pathFeedXY,
+            roundedFeed,
+            laserS: pathLaserS,
+            passes: pathPassCount,
+            includeSOnTwoPoint: false,
+          });
+        }
+      } else if (pathOutline) {
+        cutItems.push(item);
+      }
+    }
+
+    // Stage 0: Optimize & emit all engraving strokes globally
+    const optimizedEngraveTasks = optimizeFlatStrokes(
+      engraveTasks,
+      curX,
+      curY,
+      cutItems.length === 0 ? homePoint : null
+    );
+    for (const task of optimizedEngraveTasks) {
+      for (let pIdx = 0; pIdx < task.passes; pIdx++) {
+        const passPts = !task.isClosed && pIdx % 2 === 1 ? [...task.pts].reverse() : task.pts;
+        emitLaserStrokeForItem(
+          task.pathId,
+          passPts,
+          task.laserS,
+          task.feedXY,
+          task.roundedFeed,
+          pIdx,
+          pIdx === 0,
+          task.includeSOnTwoPoint
+        );
+      }
+    }
+
+    // Stage 1: Emit all laser cut lines strictly inner-to-outer (nestingDepth DESC)
+    if (cutItems.length > 0) {
+      const cutDepths = Array.from(new Set(cutItems.map((it) => it.nestingDepth))).sort((a, b) => b - a);
+      const cutPool = cutItems.slice();
+
+      for (const depth of cutDepths) {
+        while (true) {
+          let bestIdx = -1;
+          let bestDistSq = Infinity;
+          let bestPts: Point2D[] = [];
+
+          for (let i = 0; i < cutPool.length; i++) {
+            const it = cutPool[i];
+            if (it.nestingDepth !== depth) continue;
+            if (bboxMinDistSq(it.bbox, curX, curY) >= bestDistSq) continue;
+            const entry = it.path.isClosed
+              ? optimizeClosedEntry(it.worldPts, curX, curY)
+              : optimizeOpenEntry(it.worldPts, curX, curY);
+            if (entry.distSq < bestDistSq) {
+              bestDistSq = entry.distSq;
+              bestIdx = i;
+              bestPts = entry.poly;
+            }
+          }
+
+          if (bestIdx === -1) break;
+          const item = cutPool.splice(bestIdx, 1)[0];
+          const roundedFeed = Math.round(item.pathFeedXY);
+          for (let pIdx = 0; pIdx < item.pathPassCount; pIdx++) {
+            const passPts = !item.path.isClosed && pIdx % 2 === 1 ? [...bestPts].reverse() : bestPts;
+            emitLaserStrokeForItem(
+              item.path.id,
+              passPts,
+              item.pathLaserS,
+              item.pathFeedXY,
+              roundedFeed,
+              pIdx,
+              pIdx === 0,
+              false
+            );
+          }
+        }
+      }
+    }
+  } else {
+  // Route mode: group items by (nestingDepth DESC, opTier ASC)
   const groupKeysMap = new Map<string, { nestingDepth: number; opTier: number }>();
   for (const it of remainingItems) {
     const key = `${it.nestingDepth}:${it.opTier}`;
@@ -1985,12 +2526,12 @@ export function generateGCodeAndToolpath(params: {
 
       if (bestIdx === -1) break;
       const item = remainingItems.splice(bestIdx, 1)[0];
-      const { path, worldPts, pathFeedXY, pathDepth, pathMaxStepdown, pathStepdown, pathPassCount, pathLaserS, pathTabs, pathTabCount, pathTabWidth, pathTabHeight, pathRampEntry, pathHatch, pathOutline, pathHatchLaserS, side, vCarveHoleRings } = item;
+      const { path, worldPts, pathFeedXY, pathDepth, pathMaxStepdown, pathStepdown, pathPassCount, pathTabs, pathTabCount, pathTabWidth, pathTabHeight, pathRampEntry, side, vCarveHoleRings } = item;
       const entryRefX = isFirstDispatched ? jobCenterX : curX;
       const entryRefY = isFirstDispatched ? jobCenterY : curY;
       isFirstDispatched = false;
 
-      if (settings.includeHeaderComments && settings.operation === 'route') {
+      if (settings.includeHeaderComments) {
         const hasCustom =
           path.overrideCutSide !== undefined ||
           path.overrideTotalDepthMm !== undefined ||
@@ -2649,218 +3190,9 @@ export function generateGCodeAndToolpath(params: {
             runRoutePolyline(poly, true);
           }
         }
-      } else if (settings.operation === 'laser') {
-        // Supports both original Gordix M03/M05 constant format (default) and GRBL M4 dynamic power mode
-        // for smooth grayscale modulation and variable-speed corner scaling (both use 0-255 PWM, 3dp coords).
-        const roundedFeed = Math.round(pathFeedXY);
-        const emitLaserStroke = (
-          pts: Point2D[],
-          strokeLaserS: number,
-          pIdx: number,
-          forceRapid = false,
-          includeSOnTwoPoint = false
-        ) => {
-          if (pts.length < 2) return;
-          const start = pts[0];
-          const needsRapid = forceRapid || Math.hypot(start.x - curX, start.y - curY) > 0.01;
-          if (needsRapid) {
-            emitMove(
-              'rapid',
-              start.x,
-              start.y,
-              0,
-              rapidXY,
-              0,
-              pIdx,
-              path.id,
-              useDynamicLaser
-                ? `G0 X${fmtDraw(toGcodeX(start.x))} Y${fmtDraw(toGcodeY(start.y))} S0`
-                : `G0 X${fmtDraw(toGcodeX(start.x))} Y${fmtDraw(toGcodeY(start.y))}`
-            );
-          }
-          if (roundedFeed !== lastLaserFeed) {
-            emitLine(`G1 F${roundedFeed}`);
-            lastLaserFeed = roundedFeed;
-          }
-          if (useDynamicLaser) {
-            for (let i = 1; i < pts.length; i++) {
-              const pt = pts[i];
-              emitMove(
-                'cut',
-                pt.x,
-                pt.y,
-                0,
-                pathFeedXY,
-                strokeLaserS,
-                pIdx,
-                path.id,
-                `G1 X${fmtDraw(toGcodeX(pt.x))} Y${fmtDraw(toGcodeY(pt.y))} S${strokeLaserS}`
-              );
-            }
-          } else {
-            emitLine(`M03 S${strokeLaserS}`);
-            const emitS = includeSOnTwoPoint || pts.length === 2;
-            for (let i = 1; i < pts.length; i++) {
-              const pt = pts[i];
-              emitMove(
-                'cut',
-                pt.x,
-                pt.y,
-                0,
-                pathFeedXY,
-                strokeLaserS,
-                pIdx,
-                path.id,
-                emitS
-                  ? `G1 X${fmtDraw(toGcodeX(pt.x))} Y${fmtDraw(toGcodeY(pt.y))} S${strokeLaserS}`
-                  : `G1 X${fmtDraw(toGcodeX(pt.x))} Y${fmtDraw(toGcodeY(pt.y))}`
-              );
-            }
-            emitLine('M05');
-          }
-        };
-
-        if (pathHatch && path.isClosed) {
-          const outerArea = item.area;
-          const holePolys: Point2D[][] = [];
-          for (const other of closedContainers) {
-            if (other.path.id === path.id) continue;
-            if (
-              isPolyContainedIn(
-                other.worldPts,
-                other.bbox,
-                other.area,
-                item.closedRing,
-                item.bbox,
-                outerArea
-              )
-            ) {
-              holePolys.push(other.worldPts);
-            }
-          }
-          const rawHatches = generateHatchLines(
-            worldPts,
-            path.overrideHatchSpacingMm ?? settings.hatchSpacingMm,
-            path.overrideHatchAngleDeg ?? settings.hatchAngleDeg,
-            holePolys
-          );
-          const hatches = orderOpenPolylinesNearest(rawHatches, entryRefX, entryRefY);
-          for (const seg of hatches) {
-            emitLaserStroke(seg, pathHatchLaserS, 0, true, true);
-          }
-        }
-
-        if (pathOutline) {
-          const optPts = path.isClosed
-            ? optimizeClosedEntry(worldPts, pathHatch ? curX : entryRefX, pathHatch ? curY : entryRefY).poly
-            : optimizeOpenEntry(worldPts, entryRefX, entryRefY).poly;
-
-          for (let pIdx = 0; pIdx < pathPassCount; pIdx++) {
-            // Reverse open paths on odd passes so multi-pass laser cuts don't waste a return rapid
-            const passPts = !path.isClosed && pIdx % 2 === 1 ? [...optPts].reverse() : optPts;
-            emitLaserStroke(passPts, pathLaserS, pIdx, pIdx === 0, false);
-          }
-        }
-      } else {
-        // Pen Plot / Draw mode — matches original Gordix Draw Converter format:
-        // No Z moves; pen down = M03 S<val>, pen up = M05, hatch lines carry trailing S<val>.
-        const simZUp = 4;
-        const simZDown = 0;
-        const roundedFeed = Math.round(pathFeedXY);
-        const pathGrayscale = path.overrideDrawGrayscale ?? settings.drawGrayscale;
-        const pathMinS = path.overrideDrawGrayscaleMinS ?? settings.drawGrayscaleMinS;
-        const pathMaxS = path.overrideDrawGrayscaleMaxS ?? settings.drawGrayscaleMaxS;
-        const penS = pathGrayscale
-          ? getColorPenS(pathMinS, pathMaxS, path.strokeColor)
-          : 255;
-        const pathHatchPenS = Math.max(
-          0,
-          Math.min(255, Math.round(path.overrideHatchPenS ?? settings.hatchPenS ?? penS))
-        );
-
-        const emitDrawStroke = (pts: Point2D[], includeSOnMove = false, strokeS = penS) => {
-          if (pts.length < 2) return;
-          const start = pts[0];
-          // Update simulator visual height silently without emitting Z G-code
-          // Apply internal pen holder Y-offset ONLY in emitted G-code coordinates
-          curZ = simZUp;
-          emitMove(
-            'rapid',
-            start.x,
-            start.y,
-            simZUp,
-            rapidXY,
-            0,
-            0,
-            path.id,
-            `G0 X${fmtDraw(toGcodeX(start.x))} Y${fmtDraw(toGcodeY(start.y + penCarriageShiftY))}`
-          );
-          if (roundedFeed !== lastDrawFeed) {
-            emitLine(`G1 F${roundedFeed}`);
-            lastDrawFeed = roundedFeed;
-          }
-          emitLine(`M03 S${strokeS}`);
-          curZ = simZDown;
-          const emitS = includeSOnMove || pts.length === 2;
-          for (let i = 1; i < pts.length; i++) {
-            const pt = pts[i];
-            const yGcode = pt.y + penCarriageShiftY;
-            emitMove(
-              'cut',
-              pt.x,
-              pt.y,
-              simZDown,
-              pathFeedXY,
-              strokeS,
-              0,
-              path.id,
-              emitS
-                ? `G1 X${fmtDraw(toGcodeX(pt.x))} Y${fmtDraw(toGcodeY(yGcode))} S${strokeS}`
-                : `G1 X${fmtDraw(toGcodeX(pt.x))} Y${fmtDraw(toGcodeY(yGcode))}`
-            );
-          }
-          emitLine('M05');
-          curZ = simZUp;
-        };
-
-        if (pathHatch && path.isClosed) {
-          // Detect any closed sibling paths nested strictly inside this polygon to treat as hatch holes
-          const outerArea = item.area;
-          const holePolys: Point2D[][] = [];
-          for (const other of closedContainers) {
-            if (other.path.id === path.id) continue;
-            if (
-              isPolyContainedIn(
-                other.worldPts,
-                other.bbox,
-                other.area,
-                item.closedRing,
-                item.bbox,
-                outerArea
-              )
-            ) {
-              holePolys.push(other.worldPts);
-            }
-          }
-          const rawHatches = generateHatchLines(
-            worldPts,
-            path.overrideHatchSpacingMm ?? settings.hatchSpacingMm,
-            path.overrideHatchAngleDeg ?? settings.hatchAngleDeg,
-            holePolys
-          );
-          const hatches = orderOpenPolylinesNearest(rawHatches, entryRefX, entryRefY);
-          for (const seg of hatches) {
-            emitDrawStroke(seg, true, pathHatchPenS);
-          }
-        }
-        if (pathOutline) {
-          const optContour = path.isClosed
-            ? optimizeClosedEntry(worldPts, pathHatch ? curX : entryRefX, pathHatch ? curY : entryRefY).poly
-            : optimizeOpenEntry(worldPts, entryRefX, entryRefY).poly;
-          emitDrawStroke(optContour, false, penS);
-        }
       }
     }
+  }
   }
 
   const opEndLines = machine.gcode?.endGcode?.[settings.operation];
