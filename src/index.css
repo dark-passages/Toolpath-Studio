@@ -568,13 +568,13 @@ html.light .tps-expand-group-body {
   border-top-color: rgba(15, 23, 42, 0.12);
 }
 
-/* Toolpath Studio logo loading / calculating animation */
-@keyframes tps-trace-flow {
+/* Toolpath Studio logo loading / calculating animations (GPU-composited transform & opacity only) */
+@keyframes tps-trace-spin {
   from {
-    stroke-dashoffset: 0;
+    transform: rotate(0deg);
   }
   to {
-    stroke-dashoffset: -100;
+    transform: rotate(360deg);
   }
 }
 
@@ -589,12 +589,23 @@ html.light .tps-expand-group-body {
   }
 }
 
-.tps-toolpath-trace {
-  animation: tps-trace-flow 1.35s linear infinite;
+.tps-toolpath-trace-rotor {
+  background: conic-gradient(
+    from 0deg,
+    transparent 0deg,
+    transparent 245deg,
+    rgba(253, 230, 138, 0.18) 275deg,
+    #fde68a 330deg,
+    #fffbeb 352deg,
+    transparent 360deg
+  );
+  will-change: transform;
+  animation: tps-trace-spin 1.35s linear infinite;
 }
 
 .tps-spindle-pulse {
   transform-box: fill-box;
   transform-origin: center;
+  will-change: transform, opacity;
   animation: tps-spindle-glow 1.1s ease-in-out infinite;
 }

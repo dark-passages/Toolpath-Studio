@@ -8,88 +8,111 @@ interface LogoMarkProps {
 const OUTER_TOOLPATH_D =
   'M15 16H49A4 4 0 0 1 53 20V21A4 4 0 0 1 49 25H41A3 3 0 0 0 38 28V43A6 6 0 0 1 26 43V28A3 3 0 0 0 23 25H15A4 4 0 0 1 11 21V20A4 4 0 0 1 15 16Z';
 
+const OUTER_TOOLPATH_MASK_URL = `url("data:image/svg+xml,${encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none"><path d="${OUTER_TOOLPATH_D}" stroke="white" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`
+)}")`;
+
 export function ToolpathLogoMark({ className = 'w-6 h-6', active = false }: LogoMarkProps) {
   const uid = useId().replace(/:/g, '');
   const bgId = `tps-bg-${uid}`;
   const amberId = `tps-amber-${uid}`;
 
   return (
-    <svg
-      xmlns="http://www.w3.org/2000/svg"
-      viewBox="0 0 64 64"
-      fill="none"
-      className={className}
-      aria-hidden="true"
-    >
-      <defs>
-        <linearGradient id={bgId} x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#222836" />
-          <stop offset="100%" stopColor="#11151d" />
-        </linearGradient>
-        <linearGradient id={amberId} x1="12" y1="14" x2="52" y2="50" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#fde68a" />
-          <stop offset="45%" stopColor="#f59e0b" />
-          <stop offset="100%" stopColor="#d97706" />
-        </linearGradient>
-      </defs>
+    <span className={`relative inline-block ${className}`} aria-hidden="true">
+      {/* Base rounded card + continuous CNC T-toolpath contour */}
+      <svg
+        xmlns="http://www.w3.org/2000/svg"
+        viewBox="0 0 64 64"
+        fill="none"
+        className="w-full h-full block"
+      >
+        <defs>
+          <linearGradient id={bgId} x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#222836" />
+            <stop offset="100%" stopColor="#11151d" />
+          </linearGradient>
+          <linearGradient id={amberId} x1="12" y1="14" x2="52" y2="50" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#fde68a" />
+            <stop offset="45%" stopColor="#f59e0b" />
+            <stop offset="100%" stopColor="#d97706" />
+          </linearGradient>
+        </defs>
 
-      <rect
-        x="2.5"
-        y="2.5"
-        width="59"
-        height="59"
-        rx="14.5"
-        fill={`url(#${bgId})`}
-        stroke={active ? '#f59e0b' : '#3b4559'}
-        strokeOpacity={active ? 0.6 : 1}
-        strokeWidth="2"
-      />
+        <rect
+          x="2.5"
+          y="2.5"
+          width="59"
+          height="59"
+          rx="14.5"
+          fill={`url(#${bgId})`}
+          stroke={active ? '#f59e0b' : '#3b4559'}
+          strokeOpacity={active ? 0.6 : 1}
+          strokeWidth="2"
+        />
 
-      {/* Base continuous CNC T-toolpath contour */}
-      <path
-        d={OUTER_TOOLPATH_D}
-        stroke={`url(#${amberId})`}
-        strokeOpacity={active ? 0.4 : 1}
-        strokeWidth="3.6"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-
-      {/* Animated milling trace highlight when loading or calculating */}
-      {active && (
         <path
           d={OUTER_TOOLPATH_D}
-          pathLength={100}
-          stroke="#fde68a"
-          strokeWidth="3.8"
+          stroke={`url(#${amberId})`}
+          strokeOpacity={active ? 0.4 : 1}
+          strokeWidth="3.6"
           strokeLinecap="round"
           strokeLinejoin="round"
-          strokeDasharray="28 72"
-          className="tps-toolpath-trace"
         />
+      </svg>
+
+      {/* GPU-composited circling highlight masked to the exact T-toolpath contour */}
+      {active && (
+        <div
+          className="absolute inset-0 overflow-hidden pointer-events-none"
+          style={{
+            WebkitMaskImage: OUTER_TOOLPATH_MASK_URL,
+            maskImage: OUTER_TOOLPATH_MASK_URL,
+            WebkitMaskSize: '100% 100%',
+            maskSize: '100% 100%',
+            WebkitMaskRepeat: 'no-repeat',
+            maskRepeat: 'no-repeat',
+          }}
+        >
+          {/* Centered at (32, 23) inside 64×64 so the ray clears every T-contour edge monotonically */}
+          <div
+            className="absolute tps-toolpath-trace-rotor"
+            style={{
+              left: '-40%',
+              top: '-54.0625%',
+              width: '180%',
+              height: '180%',
+            }}
+          />
+        </div>
       )}
 
-      {/* Dashed inner centerline guide */}
-      <path
-        d="M19 20.5H45M32 20.5V42.5"
-        stroke="#fef3c7"
-        strokeOpacity="0.72"
-        strokeWidth="2.1"
-        strokeLinecap="round"
-        strokeDasharray="3.5 3.5"
-      />
+      {/* Top overlay: dashed inner centerline guide + pulsing endmill/spindle tip */}
+      <svg
+        xmlns="http://www.w3.org/2000/svg"
+        viewBox="0 0 64 64"
+        fill="none"
+        className="absolute inset-0 w-full h-full pointer-events-none"
+      >
+        <path
+          d="M19 20.5H45M32 20.5V42.5"
+          stroke="#fef3c7"
+          strokeOpacity="0.72"
+          strokeWidth="2.1"
+          strokeLinecap="round"
+          strokeDasharray="3.5 3.5"
+        />
 
-      {/* Endmill / spindle tip marker */}
-      <circle
-        cx="32"
-        cy="43"
-        r="4.5"
-        fill="#f59e0b"
-        fillOpacity={active ? 0.5 : 0.3}
-        className={active ? 'tps-spindle-pulse' : undefined}
-      />
-      <circle cx="32" cy="43" r="2.7" fill="#fffbeb" stroke="#f59e0b" strokeWidth="1.3" />
-    </svg>
+        <circle
+          cx="32"
+          cy="43"
+          r="4.5"
+          fill="#f59e0b"
+          fillOpacity={active ? 0.5 : 0.3}
+          className={active ? 'tps-spindle-pulse' : undefined}
+        />
+        <circle cx="32" cy="43" r="2.7" fill="#fffbeb" stroke="#f59e0b" strokeWidth="1.3" />
+      </svg>
+    </span>
   );
 }
 
