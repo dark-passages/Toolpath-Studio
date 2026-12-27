@@ -2645,7 +2645,10 @@ export function generateGCodeAndToolpath(params: {
             const targetZ = isFinalPass ? -pathDepth : -((pIdx + 1) * pathStepdown);
             // Tabs apply to outside, inside, and on-the-line cuts (never inside pocket clearing/finish)
             const useTabs = pathTabs && isFinalPass && side !== 'pocket';
-            const tabWindows = useTabs ? getTabWindows(totalLen, pathTabCount, pathTabWidth) : [];
+            // Compensate centerline tab span by the tool diameter so the remaining
+            // physical tab matches pathTabWidth (each side loses tool.diameterMm / 2).
+            const effectiveTabWidth = pathTabWidth + tool.diameterMm;
+            const tabWindows = useTabs ? getTabWindows(totalLen, pathTabCount, effectiveTabWidth) : [];
             const tabTopZ = Math.min(0, targetZ + pathTabHeight);
 
             const emitSegmentedCutWithTabs = (
@@ -2673,7 +2676,7 @@ export function generateGCodeAndToolpath(params: {
                 const sb = splits[s + 1];
                 if (sb - sa < 1e-5) continue;
                 const mid = (sa + sb) / 2;
-                const inTab = isInTabWindow(mid, totalLen, pathTabCount, pathTabWidth);
+                const inTab = isInTabWindow(mid, totalLen, pathTabCount, effectiveTabWidth);
                 const zLevel = inTab ? Math.max(baseZ, tabTopZ) : baseZ;
                 const tA = (sa - d0) / segLen;
                 const tB = (sb - d0) / segLen;
@@ -2730,7 +2733,7 @@ export function generateGCodeAndToolpath(params: {
                 const frac = Math.min(1, d / effRampLen);
                 const rampZ = entryZ + (targetZ - entryZ) * frac;
                 const inTab =
-                  useTabs && isInTabWindow(d, totalLen, pathTabCount, pathTabWidth);
+                  useTabs && isInTabWindow(d, totalLen, pathTabCount, effectiveTabWidth);
                 const zLevel = inTab ? Math.max(rampZ, tabTopZ) : rampZ;
                 emitMove('plunge', pt.x, pt.y, zLevel, pathPlungeFeed, settings.spindleRpm, pIdx, path.id);
               }
@@ -2768,7 +2771,7 @@ export function generateGCodeAndToolpath(params: {
                   const dA = split.rampDists[i + 1];
                   const dB = split.rampDists[i];
                   const inTab =
-                    useTabs && isInTabWindow((dA + dB) / 2, totalLen, pathTabCount, pathTabWidth);
+                    useTabs && isInTabWindow((dA + dB) / 2, totalLen, pathTabCount, effectiveTabWidth);
                   emitMove(
                     inTab ? 'tab' : 'cut',
                     pt.x,
