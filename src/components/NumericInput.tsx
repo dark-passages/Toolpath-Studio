@@ -19,6 +19,7 @@ export interface NumericInputProps {
   placeholder?: string;
   className?: string;
   title?: string;
+  disabled?: boolean;
   'aria-label'?: string;
 }
 
@@ -43,6 +44,7 @@ export function NumericInput({
   placeholder,
   className,
   title,
+  disabled = false,
   'aria-label': ariaLabel,
 }: NumericInputProps) {
   const [focused, setFocused] = useState(false);
@@ -120,14 +122,19 @@ export function NumericInput({
     <input
       type="text"
       inputMode="decimal"
-      value={focused ? draft : formatNum(value, decimals)}
+      disabled={disabled}
+      value={focused && !disabled ? draft : formatNum(value, decimals)}
       placeholder={placeholder}
       title={title}
       aria-label={ariaLabel}
       className={className}
       onFocus={handleFocus}
-      onChange={(e) => setDraft(e.target.value)}
-      onBlur={handleBlur}
+      onChange={(e) => {
+        if (!disabled) setDraft(e.target.value);
+      }}
+      onBlur={() => {
+        if (!disabled) handleBlur();
+      }}
       onKeyDown={handleKeyDown}
     />
   );

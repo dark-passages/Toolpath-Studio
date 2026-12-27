@@ -61,8 +61,11 @@ export function ImageImportModal({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [onCancel]);
 
-  const minPower = layer.minPowerPct ?? 0;
-  const maxPower = layer.engravePowerPct;
+  const lockedLaserPowerPct =
+    operation === 'laser' ? machine.fixedLaserPowerPct : undefined;
+  const isLaserPowerLocked = lockedLaserPowerPct !== undefined;
+  const minPower = isLaserPowerLocked ? lockedLaserPowerPct : (layer.minPowerPct ?? 0);
+  const maxPower = isLaserPowerLocked ? lockedLaserPowerPct : layer.engravePowerPct;
   const minPressure = layer.minPressureS ?? 0;
   const maxPressure = layer.maxPressureS ?? 255;
   const maxAllowedDepth = Math.max(0.5, stockThicknessMm);
@@ -213,7 +216,14 @@ export function ImageImportModal({
               )}
 
               {operation === 'laser' && (
-                <div className="grid grid-cols-2 gap-2">
+                <div
+                  className={`grid grid-cols-2 gap-2 ${isLaserPowerLocked ? 'opacity-60' : ''}`}
+                  title={
+                    isLaserPowerLocked
+                      ? `${machine.name} laser power is fixed at ${lockedLaserPowerPct}%`
+                      : undefined
+                  }
+                >
                   <div>
                     <label className="block text-[10px] text-slate-400 mb-0.5">
                       {t.minPowerPct}
@@ -222,9 +232,12 @@ export function ImageImportModal({
                       min={0}
                       max={maxPower}
                       integer
+                      disabled={isLaserPowerLocked}
                       value={minPower}
                       onCommit={(val) => onChange({ minPowerPct: val })}
-                      className="w-full bg-[#161920] border border-[#323846] focus:border-amber-500 focus:outline-none rounded px-2 py-1 text-xs font-mono tabular-nums text-slate-100"
+                      className={`w-full bg-[#161920] border border-[#323846] focus:border-amber-500 focus:outline-none rounded px-2 py-1 text-xs font-mono tabular-nums text-slate-100 ${
+                        isLaserPowerLocked ? 'cursor-not-allowed' : ''
+                      }`}
                     />
                   </div>
                   <div>
@@ -235,9 +248,12 @@ export function ImageImportModal({
                       min={Math.max(5, minPower)}
                       max={100}
                       integer
+                      disabled={isLaserPowerLocked}
                       value={maxPower}
                       onCommit={(val) => onChange({ engravePowerPct: val })}
-                      className="w-full bg-[#161920] border border-[#323846] focus:border-amber-500 focus:outline-none rounded px-2 py-1 text-xs font-mono tabular-nums text-slate-100"
+                      className={`w-full bg-[#161920] border border-[#323846] focus:border-amber-500 focus:outline-none rounded px-2 py-1 text-xs font-mono tabular-nums text-slate-100 ${
+                        isLaserPowerLocked ? 'cursor-not-allowed' : ''
+                      }`}
                     />
                   </div>
                 </div>

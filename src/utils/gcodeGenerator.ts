@@ -1543,7 +1543,8 @@ export function generateGCodeAndToolpath(params: {
   const feedClamped = feedRequested > machine.maxFeedXY;
   const plungeFeed = Math.min(Math.max(settings.plungeRateMmMin, 20), machine.maxFeedZ);
   const rapidXY = Math.min(Math.max(settings.rapidRateMmMin, 100), machine.maxFeedXY);
-  const safeZ = Math.min(Math.max(settings.safeZMm, 2), machine.maxZTravel);
+  const maxSafeZ = Math.min(machine.maxSafeZMm ?? machine.maxZTravel, machine.maxZTravel);
+  const safeZ = Math.min(Math.max(settings.safeZMm, Math.min(2, maxSafeZ)), maxSafeZ);
   const maxAllowedDepth = Math.min(Math.max(settings.totalDepthMm, 0.1), machine.maxZTravel);
   const stepdown = Math.min(Math.max(settings.depthPerPassMm, 0.1), maxAllowedDepth);
   const toolRadius = tool.diameterMm / 2;
@@ -1694,7 +1695,12 @@ export function generateGCodeAndToolpath(params: {
     return true;
   });
 
-  const useDynamicLaser = settings.operation === 'laser' && Boolean(settings.laserDynamicPower);
+  const supportsDynamicLaser = machine.supportsDynamicLaser !== false;
+  const fixedLaserPowerPct = machine.fixedLaserPowerPct;
+  const useDynamicLaser =
+    settings.operation === 'laser' &&
+    supportsDynamicLaser &&
+    Boolean(settings.laserDynamicPower);
 
   if (settings.operation === 'draw') {
     if (settings.includeHeaderComments) {
@@ -1732,7 +1738,7 @@ export function generateGCodeAndToolpath(params: {
       if (useDynamicLaser) {
         emitLine(`(Laser Power Mode: M4 Dynamic - grayscale & corner scaling)`);
       }
-      if (settings.laserColorPowerMap) {
+      if (settings.laserColorPowerMap && fixedLaserPowerPct === undefined) {
         emitLine(`(Laser Color Mapping: ON - up to ${settings.laserPowerPct}%)`);
       }
       if (feedClamped) {
@@ -1899,8 +1905,14 @@ export function generateGCodeAndToolpath(params: {
         emitLine(`G1 F${rasterFeed}`);
         lastLaserFeed = rasterFeed;
       }
-      const rawMinPct = Math.max(0, Math.min(100, layer.minPowerPct ?? 0));
-      const rawMaxPct = Math.max(5, Math.min(100, layer.engravePowerPct));
+      const rawMinPct =
+        fixedLaserPowerPct !== undefined
+          ? fixedLaserPowerPct
+          : Math.max(0, Math.min(100, layer.minPowerPct ?? 0));
+      const rawMaxPct =
+        fixedLaserPowerPct !== undefined
+          ? fixedLaserPowerPct
+          : Math.max(5, Math.min(100, layer.engravePowerPct));
       const minS = Math.round((Math.min(rawMinPct, rawMaxPct) / 100) * 255);
       const maxS = Math.round((Math.max(rawMinPct, rawMaxPct) / 100) * 255);
       const calcLaserS = (intensity01: number) =>
@@ -1997,18 +2009,23 @@ export function generateGCodeAndToolpath(params: {
     const pathStepdown = settings.operation === 'route' ? pathDepth / pathPassCount : pathMaxStepdown;
     if (pathPassCount > passCount) passCount = pathPassCount;
 
-    const useColorPowerMap = path.overrideLaserColorPowerMap ?? settings.laserColorPowerMap;
+    const useColorPowerMap =
+      fixedLaserPowerPct === undefined &&
+      (path.overrideLaserColorPowerMap ?? settings.laserColorPowerMap);
     const baseColorPower =
       settings.operation === 'laser' && useColorPowerMap
         ? getColorLaserPowerPct(settings.laserPowerPct, path.strokeColor)
         : settings.laserPowerPct;
-    const pathLaserPower = Math.min(Math.max(path.overrideLaserPowerPct ?? baseColorPower, 0), 100);
+    const pathLaserPower =
+      fixedLaserPowerPct !== undefined
+        ? fixedLaserPowerPct
+        : Math.min(Math.max(path.overrideLaserPowerPct ?? baseColorPower, 0), 100);
     const pathLaserS = Math.max(0, Math.min(255, Math.round((pathLaserPower / 100) * 255)));
     const baseHatchPower = settings.hatchLaserPowerPct ?? pathLaserPower;
-    const pathHatchLaserPower = Math.min(
-      Math.max(path.overrideHatchLaserPowerPct ?? baseHatchPower, 0),
-      100
-    );
+    const pathHatchLaserPower =
+      fixedLaserPowerPct !== undefined
+        ? fixedLaserPowerPct
+        : Math.min(Math.max(path.overrideHatchLaserPowerPct ?? baseHatchPower, 0), 100);
     const pathHatchLaserS = Math.max(0, Math.min(255, Math.round((pathHatchLaserPower / 100) * 255)));
     const side: CutSide = path.overrideCutSide ?? settings.cutSide;
     const defaultTabsForSide = path.isClosed && side === 'outside' ? settings.enableTabs : false;

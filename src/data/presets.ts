@@ -837,7 +837,7 @@ export const DEFAULT_TOOLPATH_SETTINGS: ToolpathSettings = {
   feedRateMmMin: 1088,
   plungeRateMmMin: 381,
   rapidRateMmMin: 2000,
-  safeZMm: 6,
+  safeZMm: 2,
   cutSide: 'outside',
   totalDepthMm: 6,
   depthPerPassMm: 2.55,

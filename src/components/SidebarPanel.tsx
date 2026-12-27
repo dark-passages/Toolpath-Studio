@@ -1310,8 +1310,8 @@ export function SidebarPanel({
                     <div>
                       <label className="block text-[10px] text-slate-400 mb-1">{t.safeZ}</label>
                       <NumericInput
-                        min={2}
-                        max={machine.maxZTravel}
+                        min={Math.min(2, machine.maxSafeZMm ?? machine.maxZTravel)}
+                        max={Math.min(machine.maxSafeZMm ?? machine.maxZTravel, machine.maxZTravel)}
                         decimals={1}
                         value={settings.safeZMm}
                         onCommit={(val) => onUpdateSettings({ safeZMm: val })}

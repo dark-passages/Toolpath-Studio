@@ -137,9 +137,15 @@ export interface MachineProfile {
   /** Hardware specs */
   statedAccuracyMm: number;
   safeZDefault: number;
+  /** Optional cap on positive safe Z retract height (mm); defaults to maxZTravel */
+  maxSafeZMm?: number;
   routerBodyDiameterMm: number;
   laserMaxPowerW: number;
   laserType?: LaserSourceType;
+  /** Whether the machine supports GRBL M4 dynamic laser power mode; defaults to true */
+  supportsDynamicLaser?: boolean;
+  /** Optional locked laser power percentage (e.g., 100 for fixed-power Gordix laser) */
+  fixedLaserPowerPct?: number;
   /** Optional physical pen holder offset geometry */
   penHolder?: PenHolderConfig;
   /** Optional stepper, jog, ramp, and homing parameters from manufacturer datasheet */

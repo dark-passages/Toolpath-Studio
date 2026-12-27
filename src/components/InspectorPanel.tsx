@@ -12,6 +12,7 @@ import {
   Image as ImageIcon,
   MousePointerClick,
   PenTool,
+  RefreshCw,
   RotateCcw,
   Sliders,
   Square,
@@ -99,6 +100,8 @@ interface InspectorPanelProps {
   onCenterImageOnVector?: () => void;
   onUpdateSettings?: (patch: Partial<ToolpathSettings>) => void;
   onExportGCode?: () => void;
+  onRegenerateToolpaths?: () => void;
+  isCalculating?: boolean;
 }
 
 function getSharedValue<T>(items: ParsedSvgPath[], getter: (p: ParsedSvgPath) => T): T | 'mixed' | undefined {
@@ -130,6 +133,8 @@ export function InspectorPanel({
   onCenterImageOnVector,
   onUpdateSettings,
   onExportGCode,
+  onRegenerateToolpaths,
+  isCalculating = false,
 }: InspectorPanelProps) {
   const { t } = useI18n();
   const [internalSubTab, setInternalSubTab] = useState<'setup' | 'gcode'>('setup');
@@ -186,9 +191,15 @@ export function InspectorPanel({
     selTabs === true || (selTabs === undefined && defaultTabsEnabled);
   const effectiveRampEnabled =
     selRampEntry === true || (selRampEntry === undefined && settings.rampEntry);
+  const isM4Unsupported =
+    settings.operation === 'laser' && machine.supportsDynamicLaser === false;
+  const lockedLaserPowerPct =
+    settings.operation === 'laser' ? machine.fixedLaserPowerPct : undefined;
+  const isLaserPowerLocked = lockedLaserPowerPct !== undefined;
   const effectiveLaserColorMap =
-    selLaserColorMap === true ||
-    (selLaserColorMap === undefined && settings.laserColorPowerMap);
+    !isLaserPowerLocked &&
+    (selLaserColorMap === true ||
+      (selLaserColorMap === undefined && settings.laserColorPowerMap));
   const effectiveLaserTask: LaserTask =
     selLaserTask === 'mixed'
       ? settings.laserTask
@@ -198,7 +209,11 @@ export function InspectorPanel({
       ? settings.laserEngraveStyle
       : selLaserStyle ?? settings.laserEngraveStyle;
   const activeLaserPower =
-    typeof selLaserPower === 'number' ? selLaserPower : settings.laserPowerPct;
+    lockedLaserPowerPct !== undefined
+      ? lockedLaserPowerPct
+      : typeof selLaserPower === 'number'
+      ? selLaserPower
+      : settings.laserPowerPct;
   const activeLaserRec =
     settings.operation === 'laser' && activeMaterial
       ? calculateLaserSettings({
@@ -216,7 +231,9 @@ export function InspectorPanel({
   const effectiveOutlineEnabled =
     selDrawOutline === true || (selDrawOutline === undefined && defaultOutline);
   const activeHatchLaserPower =
-    typeof selHatchLaserPower === 'number'
+    lockedLaserPowerPct !== undefined
+      ? lockedLaserPowerPct
+      : typeof selHatchLaserPower === 'number'
       ? selHatchLaserPower
       : settings.hatchLaserPowerPct ?? activeLaserPower;
   const effectiveGrayscaleEnabled =
@@ -647,10 +664,12 @@ export function InspectorPanel({
                       machine,
                     });
                     if (!res.isUnsupported) {
-                      patch.overrideLaserPowerPct =
-                        Math.round(res.recommendedPowerPct) === Math.round(settings.laserPowerPct)
-                          ? undefined
-                          : res.recommendedPowerPct;
+                      if (!isLaserPowerLocked) {
+                        patch.overrideLaserPowerPct =
+                          Math.round(res.recommendedPowerPct) === Math.round(settings.laserPowerPct)
+                            ? undefined
+                            : res.recommendedPowerPct;
+                      }
                       patch.overrideFeedRateMmMin =
                         Math.round(res.feedRateMmMin) === Math.round(settings.feedRateMmMin)
                           ? undefined
@@ -677,11 +696,7 @@ export function InspectorPanel({
                       <button
                         type="button"
                         onClick={() => {
-                          onUpdateSelectedPaths({
-                            overrideLaserPowerPct:
-                              Math.round(activeLaserRec.recommendedPowerPct) === Math.round(settings.laserPowerPct)
-                                ? undefined
-                                : activeLaserRec.recommendedPowerPct,
+                          const patch: PathOverridePatch = {
                             overrideFeedRateMmMin:
                               Math.round(activeLaserRec.feedRateMmMin) === Math.round(settings.feedRateMmMin)
                                 ? undefined
@@ -690,7 +705,14 @@ export function InspectorPanel({
                               activeLaserRec.passes === settings.laserPasses
                                 ? undefined
                                 : activeLaserRec.passes,
-                          });
+                          };
+                          if (!isLaserPowerLocked) {
+                            patch.overrideLaserPowerPct =
+                              Math.round(activeLaserRec.recommendedPowerPct) === Math.round(settings.laserPowerPct)
+                                ? undefined
+                                : activeLaserRec.recommendedPowerPct;
+                          }
+                          onUpdateSelectedPaths(patch);
                         }}
                         title={
                           effectiveLaserTask === 'engrave'
@@ -778,18 +800,32 @@ export function InspectorPanel({
                     </p>
                   ) : null}
 
-                  <div>
+                  <div
+                    className={isLaserPowerLocked ? 'opacity-60' : undefined}
+                    title={
+                      isLaserPowerLocked
+                        ? `${machine.name} laser power is fixed at ${lockedLaserPowerPct}%`
+                        : undefined
+                    }
+                  >
                     <div className="flex items-center justify-between gap-1 text-[11px] mb-0.5">
                       <span className="text-slate-400">
-                        {t.powerLabel} {selLaserPower === 'mixed' ? `(${t.mixed})` : selLaserPower === undefined ? `(${t.defaultLabel})` : ''}
+                        {t.powerLabel}{' '}
+                        {!isLaserPowerLocked &&
+                          (selLaserPower === 'mixed'
+                            ? `(${t.mixed})`
+                            : selLaserPower === undefined
+                            ? `(${t.defaultLabel})`
+                            : '')}
                       </span>
                       <div className="flex items-center gap-1.5">
                         <span className="font-mono text-amber-400 tabular-nums">
-                          {selLaserPower === 'mixed'
+                          {!isLaserPowerLocked && selLaserPower === 'mixed'
                             ? t.mixed
                             : `${activeLaserPower}% (${((activeLaserPower / 100) * machine.laserMaxPowerW).toFixed(1)} W)`}
                         </span>
-                        {activeLaserRec &&
+                        {!isLaserPowerLocked &&
+                          activeLaserRec &&
                           !activeLaserRec.isUnsupported &&
                           (selLaserPower === 'mixed' ||
                             Math.round(activeLaserPower) !== Math.round(activeLaserRec.recommendedPowerPct)) && (
@@ -817,11 +853,12 @@ export function InspectorPanel({
                       min={5}
                       max={100}
                       step={5}
+                      disabled={isLaserPowerLocked}
                       value={activeLaserPower}
                       onChange={(e) =>
                         onUpdateSelectedPaths({ overrideLaserPowerPct: Number(e.target.value) })
                       }
-                      className="w-full"
+                      className={`w-full ${isLaserPowerLocked ? 'cursor-not-allowed' : ''}`}
                     />
                   </div>
 
@@ -863,32 +900,46 @@ export function InspectorPanel({
                         className="w-full bg-[#161920] border border-[#323846] placeholder:text-slate-400 focus:border-amber-500 focus:outline-none rounded px-2 py-1 text-xs font-mono tabular-nums text-slate-100"
                       />
                     </div>
-                    <div>
+                    <div
+                      className={isLaserPowerLocked ? 'opacity-60' : undefined}
+                      title={
+                        isLaserPowerLocked
+                          ? `${machine.name} laser power is fixed at ${lockedLaserPowerPct}%`
+                          : undefined
+                      }
+                    >
                       <label className="block text-[10px] text-slate-400 mb-1">
                         {t.colorToPower}{' '}
-                        {selLaserColorMap === 'mixed'
-                          ? `(${t.mixed})`
-                          : selLaserColorMap === undefined
-                          ? `(${t.defaultLabel})`
-                          : ''}
+                        {!isLaserPowerLocked &&
+                          (selLaserColorMap === 'mixed'
+                            ? `(${t.mixed})`
+                            : selLaserColorMap === undefined
+                            ? `(${t.defaultLabel})`
+                            : '')}
                       </label>
                       <div className="flex items-center gap-1 bg-[#161920] border border-[#323846] rounded p-0.5 text-[10px] h-[26px]">
                         <button
                           type="button"
+                          disabled={isLaserPowerLocked}
                           onClick={() => onUpdateSelectedPaths({ overrideLaserColorPowerMap: true })}
-                          className={`flex-1 h-full rounded transition-colors ${modeToggleBtnClass(
-                            selLaserColorMap === true,
-                            selLaserColorMap === undefined && effectiveLaserColorMap
+                          className={`flex-1 h-full rounded transition-colors ${
+                            isLaserPowerLocked ? 'cursor-not-allowed ' : ''
+                          }${modeToggleBtnClass(
+                            !isLaserPowerLocked && selLaserColorMap === true,
+                            !isLaserPowerLocked && selLaserColorMap === undefined && effectiveLaserColorMap
                           )}`}
                         >
                           {t.on}
                         </button>
                         <button
                           type="button"
+                          disabled={isLaserPowerLocked}
                           onClick={() => onUpdateSelectedPaths({ overrideLaserColorPowerMap: false })}
-                          className={`flex-1 h-full rounded transition-colors ${modeToggleBtnClass(
-                            selLaserColorMap === false,
-                            selLaserColorMap === undefined && !effectiveLaserColorMap
+                          className={`flex-1 h-full rounded transition-colors ${
+                            isLaserPowerLocked ? 'cursor-not-allowed ' : ''
+                          }${modeToggleBtnClass(
+                            isLaserPowerLocked || selLaserColorMap === false,
+                            !isLaserPowerLocked && selLaserColorMap === undefined && !effectiveLaserColorMap
                           )}`}
                         >
                           {t.off}
@@ -915,15 +966,29 @@ export function InspectorPanel({
 
                   <div className="pt-2 border-t border-[#262b36] space-y-2">
                     {onUpdateSettings && (
-                      <div>
+                      <div
+                        className={isM4Unsupported ? 'opacity-60' : undefined}
+                        title={
+                          isM4Unsupported
+                            ? `${machine.name} does not support M4 dynamic laser power (M03 only)`
+                            : undefined
+                        }
+                      >
                         <span className="block text-[10px] text-slate-400 mb-1">{t.powerMode}</span>
                         <div className="grid grid-cols-2 gap-1 bg-[#161920] border border-[#323846] rounded p-0.5 text-[10px]">
                           <button
                             type="button"
+                            disabled={isM4Unsupported}
                             onClick={() => onUpdateSettings({ laserDynamicPower: false })}
-                            title="Original Gordix M03/M05 constant power per stroke (S0–S255)"
+                            title={
+                              isM4Unsupported
+                                ? `${machine.name} uses M03 constant power only`
+                                : 'Original Gordix M03/M05 constant power per stroke (S0–S255)'
+                            }
                             className={`py-1 rounded font-medium transition-colors ${
-                              !settings.laserDynamicPower
+                              isM4Unsupported ? 'cursor-not-allowed ' : ''
+                            }${
+                              isM4Unsupported || !settings.laserDynamicPower
                                 ? 'bg-[#262b36] text-amber-400'
                                 : 'text-slate-400 hover:text-slate-200'
                             }`}
@@ -932,10 +997,17 @@ export function InspectorPanel({
                           </button>
                           <button
                             type="button"
+                            disabled={isM4Unsupported}
                             onClick={() => onUpdateSettings({ laserDynamicPower: true })}
-                            title="GRBL M4 dynamic power scales output with speed for grayscale engraving and clean corners (S0–S255)"
+                            title={
+                              isM4Unsupported
+                                ? `${machine.name} does not support M4 dynamic power`
+                                : 'GRBL M4 dynamic power scales output with speed for grayscale engraving and clean corners (S0–S255)'
+                            }
                             className={`py-1 rounded font-medium transition-colors ${
-                              settings.laserDynamicPower
+                              isM4Unsupported ? 'cursor-not-allowed ' : ''
+                            }${
+                              !isM4Unsupported && settings.laserDynamicPower
                                 ? 'bg-amber-500 text-slate-950 font-semibold'
                                 : 'text-slate-400 hover:text-slate-200'
                             }`}
@@ -1089,23 +1161,31 @@ export function InspectorPanel({
                             </div>
 
                             {settings.operation === 'laser' ? (
-                              <div>
+                              <div
+                                className={isLaserPowerLocked ? 'opacity-60' : undefined}
+                                title={
+                                  isLaserPowerLocked
+                                    ? `${machine.name} laser power is fixed at ${lockedLaserPowerPct}%`
+                                    : undefined
+                                }
+                              >
                                 <div className="flex items-center justify-between gap-1 text-[10px] mb-0.5">
                                   <span className="text-slate-400">
                                     {t.hatchPower}{' '}
-                                    {selHatchLaserPower === 'mixed'
-                                      ? `(${t.mixed})`
-                                      : selHatchLaserPower === undefined
-                                      ? `(${t.matchesPath})`
-                                      : ''}
+                                    {!isLaserPowerLocked &&
+                                      (selHatchLaserPower === 'mixed'
+                                        ? `(${t.mixed})`
+                                        : selHatchLaserPower === undefined
+                                        ? `(${t.matchesPath})`
+                                        : '')}
                                   </span>
                                   <div className="flex items-center gap-1.5">
                                     <span className="font-mono text-amber-400 tabular-nums">
-                                      {selHatchLaserPower === 'mixed'
+                                      {!isLaserPowerLocked && selHatchLaserPower === 'mixed'
                                         ? t.mixed
                                         : `${activeHatchLaserPower}% (${((activeHatchLaserPower / 100) * machine.laserMaxPowerW).toFixed(1)} W)`}
                                     </span>
-                                    {selHatchLaserPower !== undefined && (
+                                    {!isLaserPowerLocked && selHatchLaserPower !== undefined && (
                                       <button
                                         type="button"
                                         onClick={() =>
@@ -1125,13 +1205,14 @@ export function InspectorPanel({
                                   min={5}
                                   max={100}
                                   step={5}
+                                  disabled={isLaserPowerLocked}
                                   value={activeHatchLaserPower}
                                   onChange={(e) =>
                                     onUpdateSelectedPaths({
                                       overrideHatchLaserPowerPct: Number(e.target.value),
                                     })
                                   }
-                                  className="w-full"
+                                  className={`w-full ${isLaserPowerLocked ? 'cursor-not-allowed' : ''}`}
                                 />
                               </div>
                             ) : (
@@ -1344,6 +1425,17 @@ export function InspectorPanel({
               <p className="text-[11px] text-slate-400 leading-relaxed">
                 {t.noPathSelectedHint}
               </p>
+              {onRegenerateToolpaths && (
+                <button
+                  type="button"
+                  disabled={isCalculating}
+                  onClick={onRegenerateToolpaths}
+                  className="mt-1 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-[#323846] bg-[#161920] hover:bg-[#1f2430] hover:border-amber-500/50 text-[11px] font-medium text-slate-200 hover:text-amber-400 transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${isCalculating ? 'animate-spin' : ''}`} />
+                  {t.regenerateAllToolpaths}
+                </button>
+              )}
             </div>
           ) : null}
 
@@ -1360,8 +1452,8 @@ export function InspectorPanel({
             );
             const minPressure = imageLayer.minPressureS ?? (settings.drawGrayscale ? settings.drawGrayscaleMinS : 0);
             const maxPressure = imageLayer.maxPressureS ?? (settings.drawGrayscale ? settings.drawGrayscaleMaxS : 255);
-            const minPower = imageLayer.minPowerPct ?? 0;
-            const maxPower = imageLayer.engravePowerPct;
+            const minPower = isLaserPowerLocked ? lockedLaserPowerPct : (imageLayer.minPowerPct ?? 0);
+            const maxPower = isLaserPowerLocked ? lockedLaserPowerPct : imageLayer.engravePowerPct;
             return (
               <section className="rounded-lg bg-[#0f1115] border border-[#343b49] overflow-hidden">
                 <div className="px-3 py-2 bg-[#1c2029] border-b border-[#262b36] flex items-center justify-between gap-2">
@@ -1423,20 +1515,32 @@ export function InspectorPanel({
                     {activeOption.description}
                   </p>
                   {settings.operation === 'laser' && activeOption.id === 'grayscale' && (
-                    settings.laserDynamicPower ? (
+                    !isM4Unsupported && settings.laserDynamicPower ? (
                       <p className="text-[10px] text-emerald-400 mt-1.5 leading-snug">
                         {t.m4ActiveHint}
                       </p>
                     ) : (
-                      <div className="mt-1.5 flex items-center justify-between gap-2 bg-amber-500/10 border border-amber-500/30 rounded px-2 py-1.5 text-[10px]">
+                      <div
+                        className={`mt-1.5 flex items-center justify-between gap-2 bg-amber-500/10 border border-amber-500/30 rounded px-2 py-1.5 text-[10px] ${
+                          isM4Unsupported ? 'opacity-60' : ''
+                        }`}
+                        title={
+                          isM4Unsupported
+                            ? `${machine.name} does not support M4 dynamic laser power`
+                            : undefined
+                        }
+                      >
                         <span className="text-amber-300 leading-snug">
                           {t.m4EnableHint}
                         </span>
                         {onUpdateSettings && (
                           <button
                             type="button"
+                            disabled={isM4Unsupported}
                             onClick={() => onUpdateSettings({ laserDynamicPower: true })}
-                            className="shrink-0 px-2 py-0.5 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold transition-colors"
+                            className={`shrink-0 px-2 py-0.5 rounded bg-amber-500 text-slate-950 font-semibold transition-colors ${
+                              isM4Unsupported ? 'cursor-not-allowed opacity-60' : 'hover:bg-amber-400'
+                            }`}
                           >
                             {t.enableM4}
                           </button>
@@ -1526,16 +1630,26 @@ export function InspectorPanel({
                 )}
 
                 {settings.operation === 'laser' && (
-                  <div className="grid grid-cols-2 gap-2">
+                  <div
+                    className={`grid grid-cols-2 gap-2 ${isLaserPowerLocked ? 'opacity-60' : ''}`}
+                    title={
+                      isLaserPowerLocked
+                        ? `${machine.name} laser power is fixed at ${lockedLaserPowerPct}%`
+                        : undefined
+                    }
+                  >
                     <div>
                       <label className="block text-[10px] text-slate-400 mb-0.5">{t.minPowerPct}</label>
                       <NumericInput
                         min={0}
                         max={maxPower}
                         integer
+                        disabled={isLaserPowerLocked}
                         value={minPower}
                         onCommit={(val) => onUpdateImageLayer?.({ minPowerPct: val })}
-                        className="w-full bg-[#161920] border border-[#323846] focus:border-amber-500 focus:outline-none rounded-md px-2 py-1 text-xs font-mono tabular-nums text-slate-100"
+                        className={`w-full bg-[#161920] border border-[#323846] focus:border-amber-500 focus:outline-none rounded-md px-2 py-1 text-xs font-mono tabular-nums text-slate-100 ${
+                          isLaserPowerLocked ? 'cursor-not-allowed' : ''
+                        }`}
                       />
                     </div>
                     <div>
@@ -1544,9 +1658,12 @@ export function InspectorPanel({
                         min={Math.max(5, minPower)}
                         max={100}
                         integer
+                        disabled={isLaserPowerLocked}
                         value={maxPower}
                         onCommit={(val) => onUpdateImageLayer?.({ engravePowerPct: val })}
-                        className="w-full bg-[#161920] border border-[#323846] focus:border-amber-500 focus:outline-none rounded-md px-2 py-1 text-xs font-mono tabular-nums text-slate-100"
+                        className={`w-full bg-[#161920] border border-[#323846] focus:border-amber-500 focus:outline-none rounded-md px-2 py-1 text-xs font-mono tabular-nums text-slate-100 ${
+                          isLaserPowerLocked ? 'cursor-not-allowed' : ''
+                        }`}
                       />
                     </div>
                   </div>

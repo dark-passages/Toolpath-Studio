@@ -122,20 +122,49 @@ function clampSettingsToMachine(
   const nextOffsetY = originModeChanged
     ? 0
     : Math.max(nextJobBounds.minY, Math.min(nextJobBounds.maxY, base.originOffsetY));
-  return {
-    ...base,
-    operation: nextOp,
-    toolId: nextToolId,
-    stockWidthMm: nextStockW,
-    stockHeightMm: nextStockH,
-    originOffsetX: nextOffsetX,
-    originOffsetY: nextOffsetY,
-    feedRateMmMin: Math.min(base.feedRateMmMin, targetMachine.maxFeedXY),
-    rapidRateMmMin: Math.min(base.rapidRateMmMin, targetMachine.rapidRateXY),
-    safeZMm: Math.min(base.safeZMm, targetMachine.maxZTravel),
-    totalDepthMm: Math.min(base.totalDepthMm, targetMachine.maxZTravel),
-    drawColorFilter: nextOp === 'draw' ? base.drawColorFilter : null,
-  };
+  return applyLaserCapabilities(
+    {
+      ...base,
+      operation: nextOp,
+      toolId: nextToolId,
+      stockWidthMm: nextStockW,
+      stockHeightMm: nextStockH,
+      originOffsetX: nextOffsetX,
+      originOffsetY: nextOffsetY,
+      feedRateMmMin: Math.min(base.feedRateMmMin, targetMachine.maxFeedXY),
+      rapidRateMmMin: Math.min(base.rapidRateMmMin, targetMachine.rapidRateXY),
+      safeZMm: Math.min(base.safeZMm, targetMachine.maxSafeZMm ?? targetMachine.maxZTravel),
+      totalDepthMm: Math.min(base.totalDepthMm, targetMachine.maxZTravel),
+      drawColorFilter: nextOp === 'draw' ? base.drawColorFilter : null,
+    },
+    targetMachine
+  );
+}
+
+function applyLaserCapabilities(
+  next: ToolpathSettings,
+  targetMachine: MachineProfile
+): ToolpathSettings {
+  if (next.operation !== 'laser') return next;
+  const updates: Partial<ToolpathSettings> = {};
+  if (targetMachine.supportsDynamicLaser === false && next.laserDynamicPower) {
+    updates.laserDynamicPower = false;
+  }
+  if (targetMachine.fixedLaserPowerPct !== undefined) {
+    if (next.laserPowerPct !== targetMachine.fixedLaserPowerPct) {
+      updates.laserPowerPct = targetMachine.fixedLaserPowerPct;
+    }
+    if (next.laserColorPowerMap) {
+      updates.laserColorPowerMap = false;
+    }
+    if (
+      next.hatchLaserPowerPct !== undefined &&
+      next.hatchLaserPowerPct !== targetMachine.fixedLaserPowerPct
+    ) {
+      updates.hatchLaserPowerPct = targetMachine.fixedLaserPowerPct;
+    }
+  }
+  return Object.keys(updates).length > 0 ? { ...next, ...updates } : next;
 }
 
 export default function App() {
@@ -430,6 +459,7 @@ export default function App() {
     };
   });
   const hasMountedCalcRef = useRef(false);
+  const [regenNonce, setRegenNonce] = useState(0);
   const cachedProcessedImageRef = useRef(calcState.processedImage);
   const toolpathWorkerRef = useRef<Worker | null>(null);
   const calcRequestIdRef = useRef(0);
@@ -588,7 +618,13 @@ export default function App() {
       window.clearTimeout(debounceTimer);
       window.clearTimeout(fallbackTimer);
     };
-  }, [svgDoc.paths, settings, activeTool, machine, imageLayer, imageElement]);
+  }, [svgDoc.paths, settings, activeTool, machine, imageLayer, imageElement, regenNonce]);
+
+  const handleRegenerateToolpaths = useCallback(() => {
+    prevImageInputsRef.current = { imageLayer: null, imageElement: null };
+    setSettings((prev) => clampSettingsToMachine(prev, machine));
+    setRegenNonce((n) => n + 1);
+  }, [machine]);
 
   // Clamp simulation time when toolpath regenerates
   useEffect(() => {
@@ -739,8 +775,14 @@ export default function App() {
                 contrast: 10,
                 invert: false,
                 lineSpacingMm: 0.8,
-                minPowerPct: 0,
-                engravePowerPct: settings.laserPowerPct || 65,
+                minPowerPct:
+                  settings.operation === 'laser' && machine.fixedLaserPowerPct !== undefined
+                    ? machine.fixedLaserPowerPct
+                    : 0,
+                engravePowerPct:
+                  settings.operation === 'laser' && machine.fixedLaserPowerPct !== undefined
+                    ? machine.fixedLaserPowerPct
+                    : settings.laserPowerPct || 65,
                 minPressureS: settings.drawGrayscale ? settings.drawGrayscaleMinS : 0,
                 maxPressureS: settings.drawGrayscale ? settings.drawGrayscaleMaxS : 255,
                 minDepthMm: 0,
@@ -759,6 +801,7 @@ export default function App() {
       }
     },
     [
+      machine.fixedLaserPowerPct,
       machine.maxFeedXY,
       settings.laserPowerPct,
       settings.operation,
@@ -853,27 +896,30 @@ export default function App() {
         laserTask: prev.laserTask,
         laserEngraveStyle: prev.laserEngraveStyle,
       });
-      return {
-        ...prev,
-        operation: nextOp,
-        toolId: nextToolId,
-        cutSide: sample.recommendedCutSide ?? prev.cutSide,
-        totalDepthMm: sample.recommendedDepthMm ?? prev.totalDepthMm,
-        feedRateMmMin: calc.effectiveFeedMmMin,
-        plungeRateMmMin: calc.recommendedPlungeMmMin,
-        depthPerPassMm:
-          nextOp === 'route' ? calc.recommendedStepdownMm || prev.depthPerPassMm : prev.depthPerPassMm,
-        laserPowerPct:
-          nextOp === 'laser' ? calc.recommendedLaserPowerPct ?? prev.laserPowerPct : prev.laserPowerPct,
-        laserPasses:
-          nextOp === 'laser' ? calc.recommendedLaserPasses ?? prev.laserPasses : prev.laserPasses,
-        laserAirAssist:
-          nextOp === 'laser'
-            ? calc.recommendedLaserAirAssist === 'on'
-            : prev.laserAirAssist,
-        originOffsetX: 0,
-        originOffsetY: 0,
-      };
+      return applyLaserCapabilities(
+        {
+          ...prev,
+          operation: nextOp,
+          toolId: nextToolId,
+          cutSide: sample.recommendedCutSide ?? prev.cutSide,
+          totalDepthMm: sample.recommendedDepthMm ?? prev.totalDepthMm,
+          feedRateMmMin: calc.effectiveFeedMmMin,
+          plungeRateMmMin: calc.recommendedPlungeMmMin,
+          depthPerPassMm:
+            nextOp === 'route' ? calc.recommendedStepdownMm || prev.depthPerPassMm : prev.depthPerPassMm,
+          laserPowerPct:
+            nextOp === 'laser' ? calc.recommendedLaserPowerPct ?? prev.laserPowerPct : prev.laserPowerPct,
+          laserPasses:
+            nextOp === 'laser' ? calc.recommendedLaserPasses ?? prev.laserPasses : prev.laserPasses,
+          laserAirAssist:
+            nextOp === 'laser'
+              ? calc.recommendedLaserAirAssist === 'on'
+              : prev.laserAirAssist,
+          originOffsetX: 0,
+          originOffsetY: 0,
+        },
+        machine
+      );
     });
     setFitTrigger((n) => n + 1);
   }, [allMaterials, allTools, machine]);
@@ -923,23 +969,28 @@ export default function App() {
       laserTask: settings.laserTask,
       laserEngraveStyle: settings.laserEngraveStyle,
     });
-    setSettings((prev) => ({
-      ...prev,
-      operation: op,
-      toolId: nextTool,
-      feedRateMmMin: calc.effectiveFeedMmMin,
-      plungeRateMmMin: calc.recommendedPlungeMmMin,
-      depthPerPassMm:
-        op === 'route' ? calc.recommendedStepdownMm || prev.depthPerPassMm : prev.depthPerPassMm,
-      laserPowerPct:
-        op === 'laser' ? calc.recommendedLaserPowerPct ?? prev.laserPowerPct : prev.laserPowerPct,
-      laserPasses:
-        op === 'laser' ? calc.recommendedLaserPasses ?? prev.laserPasses : prev.laserPasses,
-      laserAirAssist:
-        op === 'laser'
-          ? calc.recommendedLaserAirAssist === 'on'
-          : prev.laserAirAssist,
-    }));
+    setSettings((prev) =>
+      applyLaserCapabilities(
+        {
+          ...prev,
+          operation: op,
+          toolId: nextTool,
+          feedRateMmMin: calc.effectiveFeedMmMin,
+          plungeRateMmMin: calc.recommendedPlungeMmMin,
+          depthPerPassMm:
+            op === 'route' ? calc.recommendedStepdownMm || prev.depthPerPassMm : prev.depthPerPassMm,
+          laserPowerPct:
+            op === 'laser' ? calc.recommendedLaserPowerPct ?? prev.laserPowerPct : prev.laserPowerPct,
+          laserPasses:
+            op === 'laser' ? calc.recommendedLaserPasses ?? prev.laserPasses : prev.laserPasses,
+          laserAirAssist:
+            op === 'laser'
+              ? calc.recommendedLaserAirAssist === 'on'
+              : prev.laserAirAssist,
+        },
+        machine
+      )
+    );
     setImageLayer((prev) => {
       if (!prev) return prev;
       const validOptions = getDitherOptionsForOp(op);
@@ -1688,7 +1739,7 @@ export default function App() {
                         next.spindleRpm = nextRpm;
                       }
                     }
-                    return next;
+                    return applyLaserCapabilities(next, machine);
                   })
                 }
                 feedsCalc={feedsCalc}
@@ -1705,17 +1756,20 @@ export default function App() {
                         laserTask: prev.laserTask,
                         laserEngraveStyle: prev.laserEngraveStyle,
                       });
-                      return {
-                        ...prev,
-                        feedRateMmMin: calc.effectiveFeedMmMin,
-                        plungeRateMmMin: calc.recommendedPlungeMmMin,
-                        laserPowerPct: calc.recommendedLaserPowerPct ?? prev.laserPowerPct,
-                        laserPasses: calc.recommendedLaserPasses ?? prev.laserPasses,
-                        laserAirAssist:
-                          calc.recommendedLaserAirAssist !== undefined
-                            ? calc.recommendedLaserAirAssist === 'on'
-                            : prev.laserAirAssist,
-                      };
+                      return applyLaserCapabilities(
+                        {
+                          ...prev,
+                          feedRateMmMin: calc.effectiveFeedMmMin,
+                          plungeRateMmMin: calc.recommendedPlungeMmMin,
+                          laserPowerPct: calc.recommendedLaserPowerPct ?? prev.laserPowerPct,
+                          laserPasses: calc.recommendedLaserPasses ?? prev.laserPasses,
+                          laserAirAssist:
+                            calc.recommendedLaserAirAssist !== undefined
+                              ? calc.recommendedLaserAirAssist === 'on'
+                              : prev.laserAirAssist,
+                        },
+                        machine
+                      );
                     }
                     return {
                       ...prev,
@@ -2134,6 +2188,8 @@ export default function App() {
                   setSettings((prev) => ({ ...prev, ...patch }))
                 }
                 onExportGCode={handleExportGCode}
+                onRegenerateToolpaths={handleRegenerateToolpaths}
+                isCalculating={isCalculatingToolpath}
               />
             )}
           </div>
@@ -2208,24 +2264,29 @@ export default function App() {
               const ct = p.customTool;
               setCustomTools((prev) => (prev.some((t) => t.id === ct.id) ? prev : [...prev, ct]));
             }
-            setSettings((prev) => ({
-              ...prev,
-              operation: p.operation,
-              materialId: p.materialId,
-              toolId: p.toolId,
-              spindleRpm: p.rpm,
-              feedRateMmMin: p.feedRateMmMin,
-              plungeRateMmMin: p.plungeRateMmMin,
-              depthPerPassMm: p.depthPerPassMm,
-              stockThicknessMm: p.stockThicknessMm,
-              laserTask: p.laserTask ?? prev.laserTask,
-              laserEngraveStyle: p.laserEngraveStyle ?? prev.laserEngraveStyle,
-              laserPowerPct: p.laserPowerPct ?? prev.laserPowerPct,
-              laserPasses: p.laserPasses ?? prev.laserPasses,
-              penDiameterMm: p.penDiameterMm ?? prev.penDiameterMm,
-              penLiftZMm: p.penLiftZMm ?? prev.penLiftZMm,
-              hatchSpacingMm: p.hatchSpacingMm ?? prev.hatchSpacingMm,
-            }));
+            setSettings((prev) =>
+              applyLaserCapabilities(
+                {
+                  ...prev,
+                  operation: p.operation,
+                  materialId: p.materialId,
+                  toolId: p.toolId,
+                  spindleRpm: p.rpm,
+                  feedRateMmMin: p.feedRateMmMin,
+                  plungeRateMmMin: p.plungeRateMmMin,
+                  depthPerPassMm: p.depthPerPassMm,
+                  stockThicknessMm: p.stockThicknessMm,
+                  laserTask: p.laserTask ?? prev.laserTask,
+                  laserEngraveStyle: p.laserEngraveStyle ?? prev.laserEngraveStyle,
+                  laserPowerPct: p.laserPowerPct ?? prev.laserPowerPct,
+                  laserPasses: p.laserPasses ?? prev.laserPasses,
+                  penDiameterMm: p.penDiameterMm ?? prev.penDiameterMm,
+                  penLiftZMm: p.penLiftZMm ?? prev.penLiftZMm,
+                  hatchSpacingMm: p.hatchSpacingMm ?? prev.hatchSpacingMm,
+                },
+                machine
+              )
+            );
             setActiveTab('workspace');
           }}
           onAddCustomMaterial={(mat) => setCustomMaterials((prev) => [...prev, mat])}
