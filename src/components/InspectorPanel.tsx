@@ -62,6 +62,7 @@ export type PathOverridePatch = Partial<
     | 'overrideTabCount'
     | 'overrideTabWidthMm'
     | 'overrideTabHeightMm'
+    | 'overrideTabOffsetMm'
     | 'overrideRampEntry'
     | 'overrideLaserTask'
     | 'overrideLaserEngraveStyle'
@@ -161,6 +162,7 @@ export function InspectorPanel({
   const selTabCount = getSharedValue(selectedPaths, (p) => p.overrideTabCount);
   const selTabWidth = getSharedValue(selectedPaths, (p) => p.overrideTabWidthMm);
   const selTabHeight = getSharedValue(selectedPaths, (p) => p.overrideTabHeightMm);
+  const selTabOffset = getSharedValue(selectedPaths, (p) => p.overrideTabOffsetMm);
   const selRampEntry = getSharedValue(selectedPaths, (p) => p.overrideRampEntry);
   const selLaserTask = getSharedValue(selectedPaths, (p) => p.overrideLaserTask);
   const selLaserStyle = getSharedValue(selectedPaths, (p) => p.overrideLaserEngraveStyle);
@@ -559,52 +561,121 @@ export function InspectorPanel({
                           </button>
                         </div>
                       </div>
-                      {effectiveTabsEnabled && (
-                        <div className="grid grid-cols-3 gap-1.5">
-                          <div>
-                            <label className="block text-[10px] text-slate-500 mb-0.5">
-                              {t.tabCount} {selTabCount === 'mixed' ? '*' : ''}
-                            </label>
-                            <NumericInput
-                              min={1}
-                              max={12}
-                              integer
-                              placeholder={selTabCount === 'mixed' ? t.mixed : undefined}
-                              value={selTabCount === 'mixed' ? undefined : (selTabCount ?? settings.tabCount)}
-                              onCommit={(val) => onUpdateSelectedPaths({ overrideTabCount: val })}
-                              className="w-full bg-[#161920] border border-[#323846] placeholder:text-slate-400 focus:border-amber-500 focus:outline-none rounded px-1.5 py-1 text-[11px] font-mono tabular-nums text-slate-100"
-                            />
+                      {effectiveTabsEnabled && (() => {
+                        const activeTabOffset =
+                          selTabOffset === 'mixed'
+                            ? 0
+                            : (selTabOffset ?? settings.tabOffsetMm ?? 0);
+                        return (
+                          <div className="space-y-1.5">
+                            <div className="grid grid-cols-3 gap-1.5">
+                              <div>
+                                <label className="block text-[10px] text-slate-500 mb-0.5">
+                                  {t.tabCount} {selTabCount === 'mixed' ? '*' : ''}
+                                </label>
+                                <NumericInput
+                                  min={1}
+                                  max={12}
+                                  integer
+                                  placeholder={selTabCount === 'mixed' ? t.mixed : undefined}
+                                  value={selTabCount === 'mixed' ? undefined : (selTabCount ?? settings.tabCount)}
+                                  onCommit={(val) => onUpdateSelectedPaths({ overrideTabCount: val })}
+                                  className="w-full bg-[#161920] border border-[#323846] placeholder:text-slate-400 focus:border-amber-500 focus:outline-none rounded px-1.5 py-1 text-[11px] font-mono tabular-nums text-slate-100"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[10px] text-slate-500 mb-0.5">
+                                  {t.tabWidth} {selTabWidth === 'mixed' ? '*' : ''}
+                                </label>
+                                <NumericInput
+                                  min={2}
+                                  max={20}
+                                  decimals={1}
+                                  placeholder={selTabWidth === 'mixed' ? t.mixed : undefined}
+                                  value={selTabWidth === 'mixed' ? undefined : (selTabWidth ?? settings.tabWidthMm)}
+                                  onCommit={(val) => onUpdateSelectedPaths({ overrideTabWidthMm: val })}
+                                  className="w-full bg-[#161920] border border-[#323846] placeholder:text-slate-400 focus:border-amber-500 focus:outline-none rounded px-1.5 py-1 text-[11px] font-mono tabular-nums text-slate-100"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[10px] text-slate-500 mb-0.5">
+                                  {t.tabHeight} {selTabHeight === 'mixed' ? '*' : ''}
+                                </label>
+                                <NumericInput
+                                  min={0.5}
+                                  max={6}
+                                  decimals={1}
+                                  placeholder={selTabHeight === 'mixed' ? t.mixed : undefined}
+                                  value={selTabHeight === 'mixed' ? undefined : (selTabHeight ?? settings.tabHeightMm)}
+                                  onCommit={(val) => onUpdateSelectedPaths({ overrideTabHeightMm: val })}
+                                  className="w-full bg-[#161920] border border-[#323846] placeholder:text-slate-400 focus:border-amber-500 focus:outline-none rounded px-1.5 py-1 text-[11px] font-mono tabular-nums text-slate-100"
+                                />
+                              </div>
+                            </div>
+                            <div className="flex items-center justify-between gap-2">
+                              <label className="text-[10px] text-slate-500 whitespace-nowrap">
+                                {t.tabOffset} {selTabOffset === 'mixed' ? '*' : ''}
+                              </label>
+                              <div className="flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  title="Shift tabs -10 mm along contour"
+                                  onClick={() =>
+                                    onUpdateSelectedPaths({
+                                      overrideTabOffsetMm: Number((activeTabOffset - 10).toFixed(1)),
+                                    })
+                                  }
+                                  className="px-1.5 py-0.5 rounded border border-[#323846] bg-[#161920] hover:bg-[#1f2430] text-[11px] font-mono text-slate-300 transition-colors"
+                                >
+                                  −
+                                </button>
+                                <NumericInput
+                                  min={-5000}
+                                  max={5000}
+                                  decimals={1}
+                                  placeholder={selTabOffset === 'mixed' ? t.mixed : undefined}
+                                  value={
+                                    selTabOffset === 'mixed'
+                                      ? undefined
+                                      : (selTabOffset ?? settings.tabOffsetMm ?? 0)
+                                  }
+                                  onCommit={(val) =>
+                                    onUpdateSelectedPaths({
+                                      overrideTabOffsetMm: val === 0 ? undefined : val,
+                                    })
+                                  }
+                                  className="w-16 bg-[#161920] border border-[#323846] placeholder:text-slate-400 focus:border-amber-500 focus:outline-none rounded px-1.5 py-0.5 text-[11px] font-mono tabular-nums text-slate-100 text-right"
+                                />
+                                <button
+                                  type="button"
+                                  title="Shift tabs +10 mm along contour"
+                                  onClick={() =>
+                                    onUpdateSelectedPaths({
+                                      overrideTabOffsetMm: Number((activeTabOffset + 10).toFixed(1)),
+                                    })
+                                  }
+                                  className="px-1.5 py-0.5 rounded border border-[#323846] bg-[#161920] hover:bg-[#1f2430] text-[11px] font-mono text-slate-300 transition-colors"
+                                >
+                                  +
+                                </button>
+                                {(selTabOffset === 'mixed' || activeTabOffset !== 0) && (
+                                  <button
+                                    type="button"
+                                    title="Reset tab offset to 0 mm (centered on straight lines)"
+                                    aria-label="Reset tab offset"
+                                    onClick={() =>
+                                      onUpdateSelectedPaths({ overrideTabOffsetMm: undefined })
+                                    }
+                                    className="text-slate-400 hover:text-amber-400 transition-colors shrink-0 ml-0.5"
+                                  >
+                                    <RotateCcw className="w-3 h-3" />
+                                  </button>
+                                )}
+                              </div>
+                            </div>
                           </div>
-                          <div>
-                            <label className="block text-[10px] text-slate-500 mb-0.5">
-                              {t.tabWidth} {selTabWidth === 'mixed' ? '*' : ''}
-                            </label>
-                            <NumericInput
-                              min={2}
-                              max={20}
-                              decimals={1}
-                              placeholder={selTabWidth === 'mixed' ? t.mixed : undefined}
-                              value={selTabWidth === 'mixed' ? undefined : (selTabWidth ?? settings.tabWidthMm)}
-                              onCommit={(val) => onUpdateSelectedPaths({ overrideTabWidthMm: val })}
-                              className="w-full bg-[#161920] border border-[#323846] placeholder:text-slate-400 focus:border-amber-500 focus:outline-none rounded px-1.5 py-1 text-[11px] font-mono tabular-nums text-slate-100"
-                            />
-                          </div>
-                          <div>
-                            <label className="block text-[10px] text-slate-500 mb-0.5">
-                              {t.tabHeight} {selTabHeight === 'mixed' ? '*' : ''}
-                            </label>
-                            <NumericInput
-                              min={0.5}
-                              max={6}
-                              decimals={1}
-                              placeholder={selTabHeight === 'mixed' ? t.mixed : undefined}
-                              value={selTabHeight === 'mixed' ? undefined : (selTabHeight ?? settings.tabHeightMm)}
-                              onCommit={(val) => onUpdateSelectedPaths({ overrideTabHeightMm: val })}
-                              className="w-full bg-[#161920] border border-[#323846] placeholder:text-slate-400 focus:border-amber-500 focus:outline-none rounded px-1.5 py-1 text-[11px] font-mono tabular-nums text-slate-100"
-                            />
-                          </div>
-                        </div>
-                      )}
+                        );
+                      })()}
                     </div>
                   )}
 

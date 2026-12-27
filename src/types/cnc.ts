@@ -231,6 +231,7 @@ export interface ParsedSvgPath {
   overrideTabCount?: number;
   overrideTabWidthMm?: number;
   overrideTabHeightMm?: number;
+  overrideTabOffsetMm?: number;
   overrideRampEntry?: boolean;
   overrideLaserTask?: LaserTask;
   overrideLaserEngraveStyle?: LaserEngraveStyle;
@@ -333,6 +334,7 @@ export interface ToolpathSettings {
   tabCount: number;
   tabWidthMm: number;
   tabHeightMm: number;
+  tabOffsetMm?: number;
   rampEntry: boolean;
   // Laser
   laserTask: LaserTask;

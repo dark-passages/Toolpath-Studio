@@ -128,6 +128,7 @@ function hasPathOverrides(path: ParsedSvgPath): boolean {
     path.overrideTabCount !== undefined ||
     path.overrideTabWidthMm !== undefined ||
     path.overrideTabHeightMm !== undefined ||
+    path.overrideTabOffsetMm !== undefined ||
     path.overrideRampEntry !== undefined ||
     path.overrideLaserTask !== undefined ||
     path.overrideLaserEngraveStyle !== undefined ||

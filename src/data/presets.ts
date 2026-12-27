@@ -847,6 +847,7 @@ export const DEFAULT_TOOLPATH_SETTINGS: ToolpathSettings = {
   tabCount: 4,
   tabWidthMm: 6,
   tabHeightMm: 2,
+  tabOffsetMm: 0,
   rampEntry: true,
   laserTask: 'engrave',
   laserEngraveStyle: 'medium',

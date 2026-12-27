@@ -1488,31 +1488,171 @@ function optimizeFlatStrokes<T extends FlatOptimizableStroke>(
   return tour;
 }
 
-function isInTabWindow(
-  distAlong: number,
-  totalLen: number,
-  tabCount: number,
-  tabWidthMm: number
-): boolean {
-  if (tabCount <= 0 || totalLen < tabWidthMm * 2.5) return false;
-  const spacing = totalLen / tabCount;
-  for (let i = 0; i < tabCount; i++) {
-    const center = spacing * (i + 0.5);
-    if (Math.abs(distAlong - center) <= tabWidthMm / 2) return true;
-  }
-  return false;
+interface StraightRun {
+  startDist: number;
+  endDist: number;
+  length: number;
 }
 
-function getTabWindows(totalLen: number, tabCount: number, tabWidthMm: number): [number, number][] {
-  if (tabCount <= 0 || totalLen < tabWidthMm * 2.5) return [];
-  const spacing = totalLen / tabCount;
-  const half = tabWidthMm / 2;
-  const windows: [number, number][] = [];
-  for (let i = 0; i < tabCount; i++) {
-    const center = spacing * (i + 0.5);
-    windows.push([Math.max(0, center - half), Math.min(totalLen, center + half)]);
+const STRAIGHT_RUN_COS_TOL = Math.cos((1.5 * Math.PI) / 180);
+
+function findStraightRuns(
+  poly: Point2D[],
+  isClosed: boolean,
+  totalLen: number
+): StraightRun[] {
+  if (poly.length < 2 || totalLen < 1e-5) return [];
+
+  interface RawRun {
+    startDist: number;
+    endDist: number;
+    ux: number;
+    uy: number;
   }
+
+  const runs: RawRun[] = [];
+  let dist = 0;
+
+  for (let i = 1; i < poly.length; i++) {
+    const dx = poly[i].x - poly[i - 1].x;
+    const dy = poly[i].y - poly[i - 1].y;
+    const len = Math.hypot(dx, dy);
+    if (len < 1e-5) continue;
+    const ux = dx / len;
+    const uy = dy / len;
+    const prev = runs[runs.length - 1];
+    // Compare against the run's anchor direction so gradual curves never merge into a fake straight line
+    if (prev && prev.ux * ux + prev.uy * uy >= STRAIGHT_RUN_COS_TOL) {
+      prev.endDist = dist + len;
+    } else {
+      runs.push({ startDist: dist, endDist: dist + len, ux, uy });
+    }
+    dist += len;
+  }
+
+  if (
+    isClosed &&
+    runs.length >= 2 &&
+    runs[runs.length - 1].ux * runs[0].ux + runs[runs.length - 1].uy * runs[0].uy >=
+      STRAIGHT_RUN_COS_TOL
+  ) {
+    const last = runs.pop()!;
+    const first = runs[0];
+    runs[0] = {
+      startDist: last.startDist,
+      endDist: first.endDist + totalLen,
+      ux: first.ux,
+      uy: first.uy,
+    };
+  }
+
+  return runs.map((r) => ({
+    startDist: r.startDist,
+    endDist: r.endDist,
+    length: r.endDist - r.startDist,
+  }));
+}
+
+function wrapDist(d: number, totalLen: number): number {
+  const m = d % totalLen;
+  return m < 0 ? m + totalLen : m;
+}
+
+function circularDist(a: number, b: number, totalLen: number, isClosed: boolean): number {
+  const diff = Math.abs(a - b);
+  return isClosed ? Math.min(diff, totalLen - diff) : diff;
+}
+
+function getTabWindows(
+  poly: Point2D[],
+  isClosed: boolean,
+  totalLen: number,
+  tabCount: number,
+  tabWidthMm: number,
+  tabOffsetMm = 0
+): [number, number][] {
+  if (tabCount <= 0 || totalLen < tabWidthMm * 2.5) return [];
+  const half = tabWidthMm / 2;
+  const spacing = totalLen / tabCount;
+
+  // Base evenly spaced target centers
+  const targets: number[] = [];
+  for (let i = 0; i < tabCount; i++) {
+    targets.push(spacing * (i + 0.5));
+  }
+
+  // Prefer the midpoint of straight segments long enough to hold the full centerline tab span
+  const qualifyingRuns = findStraightRuns(poly, isClosed, totalLen).filter(
+    (r) => r.length >= tabWidthMm
+  );
+
+  let centers: number[];
+  if (qualifyingRuns.length === 0) {
+    centers = targets;
+  } else {
+    const buckets = new Map<number, number>();
+    for (const target of targets) {
+      let bestRunIdx = 0;
+      let bestDist = Infinity;
+      for (let rIdx = 0; rIdx < qualifyingRuns.length; rIdx++) {
+        const run = qualifyingRuns[rIdx];
+        const mid = wrapDist(run.startDist + run.length / 2, totalLen);
+        const d = circularDist(target, mid, totalLen, isClosed);
+        if (d < bestDist) {
+          bestDist = d;
+          bestRunIdx = rIdx;
+        }
+      }
+      buckets.set(bestRunIdx, (buckets.get(bestRunIdx) ?? 0) + 1);
+    }
+
+    centers = [];
+    for (const [rIdx, count] of buckets.entries()) {
+      const run = qualifyingRuns[rIdx];
+      const minC = run.startDist + half;
+      const maxC = run.endDist - half;
+      if (count === 1) {
+        centers.push(run.startDist + run.length / 2);
+      } else {
+        for (let j = 0; j < count; j++) {
+          const raw = run.startDist + (run.length * (j + 0.5)) / count;
+          centers.push(Math.max(minC, Math.min(maxC, raw)));
+        }
+      }
+    }
+  }
+
+  // Apply user offset smoothly along the contour (0 keeps tabs centered on straight segments)
+  const windows: [number, number][] = [];
+  for (const baseCenter of centers) {
+    const shifted = baseCenter + tabOffsetMm;
+    if (isClosed) {
+      const c = wrapDist(shifted, totalLen);
+      const start = c - half;
+      const end = c + half;
+      if (start < 0) {
+        windows.push([0, end]);
+        windows.push([totalLen + start, totalLen]);
+      } else if (end > totalLen) {
+        windows.push([start, totalLen]);
+        windows.push([0, end - totalLen]);
+      } else {
+        windows.push([start, end]);
+      }
+    } else {
+      const c = Math.max(half, Math.min(totalLen - half, shifted));
+      windows.push([Math.max(0, c - half), Math.min(totalLen, c + half)]);
+    }
+  }
+
   return windows;
+}
+
+function isInTabWindows(distAlong: number, windows: [number, number][]): boolean {
+  for (let i = 0; i < windows.length; i++) {
+    if (distAlong >= windows[i][0] && distAlong <= windows[i][1]) return true;
+  }
+  return false;
 }
 
 export function generateGCodeAndToolpath(params: {
@@ -1971,6 +2111,7 @@ export function generateGCodeAndToolpath(params: {
     pathTabCount: number;
     pathTabWidth: number;
     pathTabHeight: number;
+    pathTabOffset: number;
     pathRampEntry: boolean;
     pathHatch: boolean;
     pathOutline: boolean;
@@ -2050,6 +2191,7 @@ export function generateGCodeAndToolpath(params: {
       pathTabCount: path.overrideTabCount ?? settings.tabCount,
       pathTabWidth: path.overrideTabWidthMm ?? settings.tabWidthMm,
       pathTabHeight: path.overrideTabHeightMm ?? settings.tabHeightMm,
+      pathTabOffset: path.overrideTabOffsetMm ?? settings.tabOffsetMm ?? 0,
       pathRampEntry: path.overrideRampEntry ?? settings.rampEntry,
       pathHatch: path.overrideHatchFill ?? settings.hatchFill,
       pathOutline: path.overrideDrawOutline ?? settings.drawOutline ?? true,
@@ -2543,7 +2685,7 @@ export function generateGCodeAndToolpath(params: {
 
       if (bestIdx === -1) break;
       const item = remainingItems.splice(bestIdx, 1)[0];
-      const { path, worldPts, pathFeedXY, pathDepth, pathMaxStepdown, pathStepdown, pathPassCount, pathTabs, pathTabCount, pathTabWidth, pathTabHeight, pathRampEntry, side, vCarveHoleRings } = item;
+      const { path, worldPts, pathFeedXY, pathDepth, pathMaxStepdown, pathStepdown, pathPassCount, pathTabs, pathTabCount, pathTabWidth, pathTabHeight, pathTabOffset, pathRampEntry, side, vCarveHoleRings } = item;
       const entryRefX = isFirstDispatched ? jobCenterX : curX;
       const entryRefY = isFirstDispatched ? jobCenterY : curY;
       isFirstDispatched = false;
@@ -2558,6 +2700,7 @@ export function generateGCodeAndToolpath(params: {
           path.overrideTabCount !== undefined ||
           path.overrideTabWidthMm !== undefined ||
           path.overrideTabHeightMm !== undefined ||
+          path.overrideTabOffsetMm !== undefined ||
           path.overrideRampEntry !== undefined ||
           path.overrideLaserPowerPct !== undefined ||
           path.overrideLaserPasses !== undefined ||
@@ -2643,12 +2786,16 @@ export function generateGCodeAndToolpath(params: {
           for (let pIdx = 0; pIdx < pathPassCount; pIdx++) {
             const isFinalPass = pIdx === pathPassCount - 1;
             const targetZ = isFinalPass ? -pathDepth : -((pIdx + 1) * pathStepdown);
+            // For open polylines, alternate direction each pass so the bit stays at depth without retracting
+            const passPoly = !polyClosed && pIdx % 2 === 1 ? [...poly].reverse() : poly;
             // Tabs apply to outside, inside, and on-the-line cuts (never inside pocket clearing/finish)
             const useTabs = pathTabs && isFinalPass && side !== 'pocket';
             // Compensate centerline tab span by the tool diameter so the remaining
             // physical tab matches pathTabWidth (each side loses tool.diameterMm / 2).
             const effectiveTabWidth = pathTabWidth + tool.diameterMm;
-            const tabWindows = useTabs ? getTabWindows(totalLen, pathTabCount, effectiveTabWidth) : [];
+            const tabWindows = useTabs
+              ? getTabWindows(passPoly, polyClosed, totalLen, pathTabCount, effectiveTabWidth, pathTabOffset)
+              : [];
             const tabTopZ = Math.min(0, targetZ + pathTabHeight);
 
             const emitSegmentedCutWithTabs = (
@@ -2676,7 +2823,7 @@ export function generateGCodeAndToolpath(params: {
                 const sb = splits[s + 1];
                 if (sb - sa < 1e-5) continue;
                 const mid = (sa + sb) / 2;
-                const inTab = isInTabWindow(mid, totalLen, pathTabCount, effectiveTabWidth);
+                const inTab = isInTabWindows(mid, tabWindows);
                 const zLevel = inTab ? Math.max(baseZ, tabTopZ) : baseZ;
                 const tA = (sa - d0) / segLen;
                 const tB = (sb - d0) / segLen;
@@ -2709,8 +2856,6 @@ export function generateGCodeAndToolpath(params: {
               }
             };
 
-            // For open polylines, alternate direction each pass so the bit stays at depth without retracting
-            const passPoly = !polyClosed && pIdx % 2 === 1 ? [...poly].reverse() : poly;
             const entryZ = pIdx === 0 ? 0 : prevZ;
             const passDeltaZ = Math.abs(entryZ - targetZ);
             const desiredRampLen = Math.min(25, Math.max(3, passDeltaZ * 4));
@@ -2732,8 +2877,7 @@ export function generateGCodeAndToolpath(params: {
                 const d = split.rampDists[i];
                 const frac = Math.min(1, d / effRampLen);
                 const rampZ = entryZ + (targetZ - entryZ) * frac;
-                const inTab =
-                  useTabs && isInTabWindow(d, totalLen, pathTabCount, effectiveTabWidth);
+                const inTab = useTabs && isInTabWindows(d, tabWindows);
                 const zLevel = inTab ? Math.max(rampZ, tabTopZ) : rampZ;
                 emitMove('plunge', pt.x, pt.y, zLevel, pathPlungeFeed, settings.spindleRpm, pIdx, path.id);
               }
@@ -2770,8 +2914,7 @@ export function generateGCodeAndToolpath(params: {
                   const pt = split.rampPts[i];
                   const dA = split.rampDists[i + 1];
                   const dB = split.rampDists[i];
-                  const inTab =
-                    useTabs && isInTabWindow((dA + dB) / 2, totalLen, pathTabCount, effectiveTabWidth);
+                  const inTab = useTabs && isInTabWindows((dA + dB) / 2, tabWindows);
                   emitMove(
                     inTab ? 'tab' : 'cut',
                     pt.x,
