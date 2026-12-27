@@ -41,6 +41,11 @@ interface SolvedGeometry {
   usableHeightMm: number;
 }
 
+export const MIN_TABLE_SIDE_MM = 600;
+export const MAX_TABLE_SIDE_MM = 2600;
+export const MIN_TABLE_DIAG_MM = 800;
+export const MAX_TABLE_DIAG_MM = 3750;
+
 // Triangulate 4 corner anchors (SW, SE, NW, NE) from N/S/E/W side lengths and single diagonal D (NW-SE)
 export function solveTableGeometry(profile: TableProfile): SolvedGeometry {
   const { northMm: N, southMm: S, eastMm: E, westMm: W, diagNwSeMm: D1, anchorClearanceMm } = profile;
@@ -63,8 +68,16 @@ export function solveTableGeometry(profile: TableProfile): SolvedGeometry {
     usableHeightMm: 0,
   });
 
-  if (N < 300 || S < 300 || E < 300 || W < 300 || D1 < 400) {
-    return fail('All anchor side lengths must be at least 300 mm and diagonal NW–SE at least 400 mm.');
+  if (
+    N < MIN_TABLE_SIDE_MM || N > MAX_TABLE_SIDE_MM ||
+    S < MIN_TABLE_SIDE_MM || S > MAX_TABLE_SIDE_MM ||
+    E < MIN_TABLE_SIDE_MM || E > MAX_TABLE_SIDE_MM ||
+    W < MIN_TABLE_SIDE_MM || W > MAX_TABLE_SIDE_MM
+  ) {
+    return fail(`All anchor side lengths must be between ${MIN_TABLE_SIDE_MM} and ${MAX_TABLE_SIDE_MM} mm.`);
+  }
+  if (D1 < MIN_TABLE_DIAG_MM || D1 > MAX_TABLE_DIAG_MM) {
+    return fail(`Diagonal NW–SE must be between ${MIN_TABLE_DIAG_MM} and ${MAX_TABLE_DIAG_MM} mm.`);
   }
 
   // Triangle 1: SW-SE-NW with sides S, W, D1 (check triangle inequality)
@@ -420,10 +433,13 @@ export function TableConfiguratorView({
 
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-[11px] text-slate-400 mb-1">{t.tblNorthSide}</label>
+                <label className="block text-[11px] text-slate-400 mb-1">
+                  {t.tblNorthSide}{' '}
+                  <span className="font-mono text-[10px] text-slate-500">({MIN_TABLE_SIDE_MM}–{MAX_TABLE_SIDE_MM})</span>
+                </label>
                 <NumericInput
-                  min={300}
-                  max={5000}
+                  min={MIN_TABLE_SIDE_MM}
+                  max={MAX_TABLE_SIDE_MM}
                   decimals={1}
                   value={active.northMm}
                   onCommit={(val) => onUpdateProfile(active.id, { northMm: val })}
@@ -431,10 +447,13 @@ export function TableConfiguratorView({
                 />
               </div>
               <div>
-                <label className="block text-[11px] text-slate-400 mb-1">{t.tblSouthSide}</label>
+                <label className="block text-[11px] text-slate-400 mb-1">
+                  {t.tblSouthSide}{' '}
+                  <span className="font-mono text-[10px] text-slate-500">({MIN_TABLE_SIDE_MM}–{MAX_TABLE_SIDE_MM})</span>
+                </label>
                 <NumericInput
-                  min={300}
-                  max={5000}
+                  min={MIN_TABLE_SIDE_MM}
+                  max={MAX_TABLE_SIDE_MM}
                   decimals={1}
                   value={active.southMm}
                   onCommit={(val) => onUpdateProfile(active.id, { southMm: val })}
@@ -442,10 +461,13 @@ export function TableConfiguratorView({
                 />
               </div>
               <div>
-                <label className="block text-[11px] text-slate-400 mb-1">{t.tblWestSide}</label>
+                <label className="block text-[11px] text-slate-400 mb-1">
+                  {t.tblWestSide}{' '}
+                  <span className="font-mono text-[10px] text-slate-500">({MIN_TABLE_SIDE_MM}–{MAX_TABLE_SIDE_MM})</span>
+                </label>
                 <NumericInput
-                  min={300}
-                  max={5000}
+                  min={MIN_TABLE_SIDE_MM}
+                  max={MAX_TABLE_SIDE_MM}
                   decimals={1}
                   value={active.westMm}
                   onCommit={(val) => onUpdateProfile(active.id, { westMm: val })}
@@ -453,10 +475,13 @@ export function TableConfiguratorView({
                 />
               </div>
               <div>
-                <label className="block text-[11px] text-slate-400 mb-1">{t.tblEastSide}</label>
+                <label className="block text-[11px] text-slate-400 mb-1">
+                  {t.tblEastSide}{' '}
+                  <span className="font-mono text-[10px] text-slate-500">({MIN_TABLE_SIDE_MM}–{MAX_TABLE_SIDE_MM})</span>
+                </label>
                 <NumericInput
-                  min={300}
-                  max={5000}
+                  min={MIN_TABLE_SIDE_MM}
+                  max={MAX_TABLE_SIDE_MM}
                   decimals={1}
                   value={active.eastMm}
                   onCommit={(val) => onUpdateProfile(active.id, { eastMm: val })}
@@ -464,10 +489,13 @@ export function TableConfiguratorView({
                 />
               </div>
               <div>
-                <label className="block text-[11px] text-slate-400 mb-1">{t.tblDiagonalD}</label>
+                <label className="block text-[11px] text-slate-400 mb-1">
+                  {t.tblDiagonalD}{' '}
+                  <span className="font-mono text-[10px] text-slate-500">({MIN_TABLE_DIAG_MM}–{MAX_TABLE_DIAG_MM})</span>
+                </label>
                 <NumericInput
-                  min={400}
-                  max={7000}
+                  min={MIN_TABLE_DIAG_MM}
+                  max={MAX_TABLE_DIAG_MM}
                   decimals={1}
                   value={active.diagNwSeMm}
                   onCommit={(val) => onUpdateProfile(active.id, { diagNwSeMm: val })}

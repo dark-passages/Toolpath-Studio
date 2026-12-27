@@ -326,14 +326,14 @@ export function SidebarPanel({
     <aside className="w-[312px] shrink-0 bg-[#161920] border-r border-[#262b36] flex flex-col min-h-0 overflow-hidden">
       {/* Two-tab header matching right panel */}
       <div className="px-3.5 py-2.5 border-b border-[#262b36] flex items-center gap-2 shrink-0">
-        <div className="flex items-center gap-1 bg-[#0f1115] border border-[#262b36] rounded-md p-0.5 flex-1">
+        <div className="tps-zone-tabs flex items-center gap-1 rounded-md p-0.5 flex-1">
           <button
             type="button"
             onClick={() => setSubTab('setup')}
             className={`flex-1 py-1 text-xs font-medium rounded transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap ${
               subTab === 'setup'
-                ? 'bg-[#262b36] text-slate-100'
-                : 'text-slate-400 hover:text-slate-200'
+                ? 'tps-zone-tabs-active'
+                : 'text-slate-400 hover:text-slate-200 border border-transparent'
             }`}
           >
             <Sliders className="w-3.5 h-3.5" />
@@ -344,8 +344,8 @@ export function SidebarPanel({
             onClick={() => setSubTab('paths')}
             className={`flex-1 py-1 text-xs font-medium rounded transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap ${
               subTab === 'paths'
-                ? 'bg-[#262b36] text-slate-100'
-                : 'text-slate-400 hover:text-slate-200'
+                ? 'tps-zone-tabs-active'
+                : 'text-slate-400 hover:text-slate-200 border border-transparent'
             }`}
           >
             <Layers className="w-3.5 h-3.5" />
@@ -360,21 +360,21 @@ export function SidebarPanel({
       </div>
 
       {subTab === 'setup' ? (
-        <div className="flex-1 min-h-0 overflow-y-auto p-2.5 space-y-3">
+        <div className="flex-1 min-h-0 overflow-y-auto p-2.5 space-y-3.5">
           {/* Operation mode switcher (filtered by active device capabilities) */}
           {(() => {
             const caps = machine.capabilities?.length ? machine.capabilities : (['route', 'laser', 'draw'] as OperationMode[]);
             const gridCols = caps.length === 1 ? 'grid-cols-1' : caps.length === 2 ? 'grid-cols-2' : 'grid-cols-3';
             return (
-              <div className={`rounded-lg bg-[#0f1115] border border-[#343b49] p-1 grid ${gridCols} gap-1`}>
+              <div className={`tps-zone-jobtype rounded-lg p-1 grid ${gridCols} gap-1`}>
                 {caps.includes('route') && (
                   <button
                     type="button"
                     onClick={() => onOperationChange('route')}
                     className={`py-1.5 text-xs font-medium rounded-md flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap ${
                       settings.operation === 'route'
-                        ? 'bg-[#262b36] text-amber-400'
-                        : 'text-slate-400 hover:text-slate-200 hover:bg-[#1c2029]'
+                        ? 'tps-op-route-active'
+                        : 'text-slate-400 hover:text-slate-200 hover:bg-[#1c2029] border border-transparent'
                     }`}
                   >
                     <EndmillBitIcon className="w-3.5 h-3.5" />
@@ -387,8 +387,8 @@ export function SidebarPanel({
                     onClick={() => onOperationChange('laser')}
                     className={`py-1.5 text-xs font-medium rounded-md flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap ${
                       settings.operation === 'laser'
-                        ? 'bg-[#262b36] text-amber-400'
-                        : 'text-slate-400 hover:text-slate-200 hover:bg-[#1c2029]'
+                        ? 'tps-op-laser-active'
+                        : 'text-slate-400 hover:text-slate-200 hover:bg-[#1c2029] border border-transparent'
                     }`}
                   >
                     <Flame className="w-3.5 h-3.5" />
@@ -401,8 +401,8 @@ export function SidebarPanel({
                     onClick={() => onOperationChange('draw')}
                     className={`py-1.5 text-xs font-medium rounded-md flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap ${
                       settings.operation === 'draw'
-                        ? 'bg-[#262b36] text-amber-400'
-                        : 'text-slate-400 hover:text-slate-200 hover:bg-[#1c2029]'
+                        ? 'tps-op-draw-active'
+                        : 'text-slate-400 hover:text-slate-200 hover:bg-[#1c2029] border border-transparent'
                     }`}
                   >
                     <PenTool className="w-3.5 h-3.5" />
@@ -415,10 +415,10 @@ export function SidebarPanel({
 
           {/* 1. Table profile (only for machines with configurable tables, e.g., Gordix) */}
           {machine.supportsTableConfigurator && (
-            <section className="rounded-lg bg-[#0f1115] border border-[#343b49] overflow-hidden">
-              <div className="px-3 py-2 bg-[#1c2029] border-b border-[#262b36] flex items-center justify-between gap-2">
+            <section className="tps-zone-table rounded-lg overflow-hidden">
+              <div className="tps-zone-hdr px-3 py-2 flex items-center justify-between gap-2">
                 <h3 className="text-xs font-semibold text-slate-100 flex items-center gap-1.5">
-                  <LayoutGrid className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                  <LayoutGrid className="w-3.5 h-3.5 text-sky-400 shrink-0" />
                   {t.tableSection}
                 </h3>
               </div>
@@ -445,8 +445,8 @@ export function SidebarPanel({
           )}
 
           {/* 2. Material & Stock Size (X, Y, Z) */}
-          <section className="rounded-lg bg-[#0f1115] border border-[#343b49] overflow-hidden">
-            <div className="px-3 py-2 bg-[#1c2029] border-b border-[#262b36] flex items-center justify-between gap-2">
+          <section className="tps-zone-material rounded-lg overflow-hidden">
+            <div className="tps-zone-hdr px-3 py-2 flex items-center justify-between gap-2">
               <h3 className="text-xs font-semibold text-slate-100 flex items-center gap-1.5">
                 <Box className="w-3.5 h-3.5 text-amber-400 shrink-0" />
                 {t.materialAndSize}
@@ -618,10 +618,10 @@ export function SidebarPanel({
           </section>
 
           {/* 3. Imported Files, Demo Artwork, Sizing & Multi-Drawing Alignment */}
-          <section className="rounded-lg bg-[#0f1115] border border-[#343b49] overflow-hidden">
-            <div className="px-3 py-2 bg-[#1c2029] border-b border-[#262b36] flex items-center justify-between gap-2">
+          <section className="tps-zone-files rounded-lg overflow-hidden">
+            <div className="tps-zone-hdr px-3 py-2 flex items-center justify-between gap-2">
               <h3 className="text-xs font-semibold text-slate-100 flex items-center gap-1.5">
-                <FileCode2 className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                <FileCode2 className="w-3.5 h-3.5 text-teal-400 shrink-0" />
                 {t.filesAndArtwork}
               </h3>
               <button
@@ -1128,10 +1128,10 @@ export function SidebarPanel({
           </section>
 
           {/* 4. Active Tool, Feeds & Operation Defaults */}
-          <section className="rounded-lg bg-[#0f1115] border border-[#343b49] overflow-hidden">
-            <div className="px-3 py-2 bg-[#1c2029] border-b border-[#262b36] flex items-center justify-between gap-2">
+          <section className="tps-zone-tool rounded-lg overflow-hidden">
+            <div className="tps-zone-hdr px-3 py-2 flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 min-w-0">
-                <Gauge className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                <Gauge className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
                 <h3 className="text-xs font-semibold text-slate-100 truncate">
                   {t.toolAndFeeds}
                 </h3>
@@ -1144,7 +1144,7 @@ export function SidebarPanel({
                   type="button"
                   onClick={onApplyRecommendedFeeds}
                   title="Fill recommended feeds and speeds"
-                  className="text-[11px] font-medium text-amber-400 hover:text-amber-300 transition-colors shrink-0 whitespace-nowrap"
+                  className="text-[11px] font-medium text-indigo-400 hover:text-indigo-300 transition-colors shrink-0 whitespace-nowrap"
                 >
                   {t.autoFill}
                 </button>
@@ -1377,19 +1377,18 @@ export function SidebarPanel({
         <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
           {/* Path Health summary (only shown when issues exist) */}
           {hasHealthIssues && (
-            <div className="px-3.5 py-3 border-b border-[#262b36] space-y-2 shrink-0">
-              <div className="flex items-center justify-between gap-2">
-                <h2 className="text-xs font-semibold text-slate-200 tracking-wide">{t.pathHealth}</h2>
+            <div className="tps-zone-health mx-2.5 mt-2.5 rounded-lg overflow-hidden shrink-0">
+              <div className="tps-zone-hdr px-3 py-2 flex items-center justify-between gap-2">
+                <h2 className="text-xs font-semibold text-rose-300 tracking-wide">{t.pathHealth}</h2>
                 <button
                   type="button"
                   onClick={onOpenDiagnostics}
-                  className="text-[11px] font-medium text-amber-400 hover:text-amber-300 transition-colors whitespace-nowrap shrink-0"
+                  className="text-[11px] font-medium text-rose-400 hover:text-rose-300 transition-colors whitespace-nowrap shrink-0"
                 >
                   {t.viewReport} ({diagnostics.length})
                 </button>
               </div>
-
-              <div className="space-y-2">
+              <div className="p-2.5 space-y-2">
                   <div className="flex items-center gap-3 text-xs tabular-nums">
                     {errCount > 0 && (
                       <span className="text-red-400 flex items-center gap-1 font-medium">
@@ -1437,7 +1436,7 @@ export function SidebarPanel({
                     </div>
                   ))}
                 </div>
-            </div>
+              </div>
           )}
 
           {/* Path filters & selection card */}
@@ -1464,9 +1463,9 @@ export function SidebarPanel({
 
             return (
               <>
-                <div className="mx-2.5 mt-2.5 mb-1.5 p-2.5 rounded-lg bg-[#0f1115] border border-[#343b49] space-y-2.5 shrink-0">
+                <div className="tps-zone-filters mx-2.5 mt-2.5 mb-1.5 p-2.5 rounded-lg space-y-2.5 shrink-0">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-semibold text-slate-200 tracking-wide">
+                    <span className="text-[11px] font-semibold text-cyan-400 tracking-wide">
                       {t.filterPaths}
                     </span>
                     {hasActiveFilter && (
@@ -1924,14 +1923,14 @@ export function SidebarPanel({
                           return (
                             <div
                               key={grp.id}
-                              className="rounded-md bg-[#0f1115] border border-[#2a3140] overflow-hidden"
+                              className="tps-zone-group rounded-md overflow-hidden"
                             >
                               <div
                                 onClick={() => {
                                   if (isEditingGrp) return;
                                   toggleGroupCollapsed(grp.id);
                                 }}
-                                className={`group flex items-center gap-1.5 px-1.5 py-1.5 bg-[#1c2029] hover:bg-[#222733] cursor-pointer transition-colors ${
+                                className={`tps-zone-group-hdr group flex items-center gap-1.5 px-1.5 py-1.5 cursor-pointer transition-colors ${
                                   !isCollapsed ? 'border-b border-[#262b36]' : ''
                                 }`}
                               >

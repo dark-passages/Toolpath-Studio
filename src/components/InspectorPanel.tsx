@@ -270,14 +270,14 @@ export function InspectorPanel({
     <aside className="w-[316px] shrink-0 bg-[#161920] border-l border-[#262b36] flex flex-col min-h-0 overflow-hidden">
       {/* Sub-navigation: Job Setup (Selected Path) vs G-Code */}
       <div className="px-3.5 py-2.5 border-b border-[#262b36] flex items-center gap-2 shrink-0">
-        <div className="flex items-center gap-1 bg-[#0f1115] border border-[#262b36] rounded-md p-0.5 flex-1">
+        <div className="tps-zone-tabs flex items-center gap-1 rounded-md p-0.5 flex-1">
           <button
             type="button"
             onClick={() => setSubTab('setup')}
             className={`flex-1 py-1 text-xs font-medium rounded transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap ${
               subTab === 'setup'
-                ? 'bg-[#262b36] text-slate-100'
-                : 'text-slate-400 hover:text-slate-200'
+                ? 'tps-zone-tabs-active'
+                : 'text-slate-400 hover:text-slate-200 border border-transparent'
             }`}
           >
             <Sliders className="w-3.5 h-3.5" />
@@ -288,8 +288,8 @@ export function InspectorPanel({
             onClick={() => setSubTab('gcode')}
             className={`flex-1 py-1 text-xs font-medium rounded transition-colors whitespace-nowrap ${
               subTab === 'gcode'
-                ? 'bg-[#262b36] text-slate-100'
-                : 'text-slate-400 hover:text-slate-200'
+                ? 'tps-zone-tabs-active'
+                : 'text-slate-400 hover:text-slate-200 border border-transparent'
             }`}
           >
             {t.gCodeTab} ({toolpath.lines.length})
@@ -352,13 +352,29 @@ export function InspectorPanel({
           )}
         </div>
       ) : (
-        <div className="flex-1 min-h-0 overflow-y-auto p-2.5 space-y-3">
+        <div className="flex-1 min-h-0 overflow-y-auto p-2.5 space-y-3.5">
           {selectedPaths.length > 0 ? (
             <>
-            <section className="rounded-lg bg-[#0f1115] border border-[#343b49] overflow-hidden">
-              <div className="px-3 py-2 bg-[#1c2029] border-b border-[#262b36] flex items-center justify-between gap-2">
+            <section
+              className={`rounded-lg overflow-hidden ${
+                settings.operation === 'laser'
+                  ? 'tps-zone-op-laser'
+                  : settings.operation === 'draw'
+                  ? 'tps-zone-op-draw'
+                  : 'tps-zone-op-route'
+              }`}
+            >
+              <div className="tps-zone-hdr px-3 py-2 flex items-center justify-between gap-2">
                 <div className="min-w-0">
-                  <h3 className="text-xs font-semibold text-amber-400 flex items-center gap-1.5 min-w-0">
+                  <h3
+                    className={`text-xs font-semibold flex items-center gap-1.5 min-w-0 ${
+                      settings.operation === 'laser'
+                        ? 'text-rose-400'
+                        : settings.operation === 'draw'
+                        ? 'text-sky-400'
+                        : 'text-amber-400'
+                    }`}
+                  >
                     {settings.operation === 'laser' ? (
                       <Flame className="w-3.5 h-3.5 shrink-0" />
                     ) : settings.operation === 'draw' ? (
@@ -528,7 +544,7 @@ export function InspectorPanel({
                   })()}
 
                   {canSelectedUseTabs && (
-                    <div className="space-y-2">
+                    <div className="tps-expand-group rounded-md p-2.5 space-y-2">
                       <div className="flex items-center justify-between gap-2">
                         <label className="text-[11px] text-slate-300">
                           {t.holdingTabs}{' '}
@@ -567,7 +583,7 @@ export function InspectorPanel({
                             ? 0
                             : (selTabOffset ?? settings.tabOffsetMm ?? 0);
                         return (
-                          <div className="space-y-1.5">
+                          <div className="tps-expand-group-body pt-2 space-y-1.5">
                             <div className="grid grid-cols-3 gap-1.5">
                               <div>
                                 <label className="block text-[10px] text-slate-500 mb-0.5">
@@ -1100,10 +1116,10 @@ export function InspectorPanel({
               {(settings.operation === 'laser' || settings.operation === 'draw') && (
                 <>
                   {/* Outline */}
-                  <section className="rounded-lg bg-[#0f1115] border border-[#343b49] overflow-hidden">
-                    <div className="px-3 py-2 bg-[#1c2029] border-b border-[#262b36] flex items-center justify-between gap-2">
+                  <section className="tps-zone-outline rounded-lg overflow-hidden">
+                    <div className="tps-zone-hdr px-3 py-2 flex items-center justify-between gap-2">
                       <h3 className="text-xs font-semibold text-slate-100 flex items-center gap-1.5">
-                        <Square className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                        <Square className="w-3.5 h-3.5 text-sky-400 shrink-0" />
                         {t.outlineSection}
                       </h3>
                     </div>
@@ -1145,49 +1161,50 @@ export function InspectorPanel({
 
                   {/* Hatch */}
                   {anySelectedClosed && (
-                    <section className="rounded-lg bg-[#0f1115] border border-[#343b49] overflow-hidden">
-                      <div className="px-3 py-2 bg-[#1c2029] border-b border-[#262b36] flex items-center justify-between gap-2">
+                    <section className="tps-zone-hatch rounded-lg overflow-hidden">
+                      <div className="tps-zone-hdr px-3 py-2 flex items-center justify-between gap-2">
                         <h3 className="text-xs font-semibold text-slate-100 flex items-center gap-1.5">
-                          <Grid3x3 className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                          <Grid3x3 className="w-3.5 h-3.5 text-teal-400 shrink-0" />
                           {t.hatchSection}
                         </h3>
                       </div>
                       <div className="p-3 space-y-2.5">
-                        <div className="flex items-center justify-between gap-2">
-                          <label className="text-[11px] text-slate-300">
-                            {t.hatchFillClosed}{' '}
-                            {selHatch === 'mixed' ? (
-                              <span className="text-amber-400">({t.mixed})</span>
-                            ) : selHatch === undefined ? (
-                              <span className="text-slate-500">({t.defaultLabel})</span>
-                            ) : null}
-                          </label>
-                          <div className="flex items-center gap-1 bg-[#161920] border border-[#323846] rounded p-0.5 text-[10px]">
-                            <button
-                              type="button"
-                              onClick={() => onUpdateSelectedPaths({ overrideHatchFill: true })}
-                              className={`px-2 py-0.5 rounded transition-colors ${modeToggleBtnClass(
-                                selHatch === true,
-                                selHatch === undefined && effectiveHatchEnabled
-                              )}`}
-                            >
-                              {t.on}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => onUpdateSelectedPaths({ overrideHatchFill: false })}
-                              className={`px-2 py-0.5 rounded transition-colors ${modeToggleBtnClass(
-                                selHatch === false,
-                                selHatch === undefined && !effectiveHatchEnabled
-                              )}`}
-                            >
-                              {t.off}
-                            </button>
+                        <div className="tps-expand-group rounded-md p-2.5 space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <label className="text-[11px] text-slate-300">
+                              {t.hatchFillClosed}{' '}
+                              {selHatch === 'mixed' ? (
+                                <span className="text-amber-400">({t.mixed})</span>
+                              ) : selHatch === undefined ? (
+                                <span className="text-slate-500">({t.defaultLabel})</span>
+                              ) : null}
+                            </label>
+                            <div className="flex items-center gap-1 bg-[#161920] border border-[#323846] rounded p-0.5 text-[10px]">
+                              <button
+                                type="button"
+                                onClick={() => onUpdateSelectedPaths({ overrideHatchFill: true })}
+                                className={`px-2 py-0.5 rounded transition-colors ${modeToggleBtnClass(
+                                  selHatch === true,
+                                  selHatch === undefined && effectiveHatchEnabled
+                                )}`}
+                              >
+                                {t.on}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => onUpdateSelectedPaths({ overrideHatchFill: false })}
+                                className={`px-2 py-0.5 rounded transition-colors ${modeToggleBtnClass(
+                                  selHatch === false,
+                                  selHatch === undefined && !effectiveHatchEnabled
+                                )}`}
+                              >
+                                {t.off}
+                              </button>
+                            </div>
                           </div>
-                        </div>
 
-                        {effectiveHatchEnabled && (
-                          <div className="space-y-2.5 pt-0.5">
+                          {effectiveHatchEnabled && (
+                            <div className="tps-expand-group-body pt-2 space-y-2.5">
                             <div className="grid grid-cols-2 gap-2">
                               <div>
                                 <label className="block text-[10px] text-slate-400 mb-0.5">
@@ -1333,55 +1350,57 @@ export function InspectorPanel({
                             )}
                           </div>
                         )}
+                        </div>
                       </div>
                     </section>
                   )}
 
                   {/* Grayscale (Pen mode) */}
                   {settings.operation === 'draw' && (
-                    <section className="rounded-lg bg-[#0f1115] border border-[#343b49] overflow-hidden">
-                      <div className="px-3 py-2 bg-[#1c2029] border-b border-[#262b36] flex items-center justify-between gap-2">
+                    <section className="tps-zone-grayscale rounded-lg overflow-hidden">
+                      <div className="tps-zone-hdr px-3 py-2 flex items-center justify-between gap-2">
                         <h3 className="text-xs font-semibold text-slate-100 flex items-center gap-1.5">
-                          <Contrast className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                          <Contrast className="w-3.5 h-3.5 text-violet-400 shrink-0" />
                           {t.grayscaleSection}
                         </h3>
                       </div>
                       <div className="p-3 space-y-2.5">
-                        <div className="flex items-center justify-between gap-2">
-                          <label className="text-[11px] text-slate-300">
-                            {t.grayscalePressureRange}{' '}
-                            {selGrayscale === 'mixed' ? (
-                              <span className="text-amber-400">({t.mixed})</span>
-                            ) : selGrayscale === undefined ? (
-                              <span className="text-slate-500">({t.defaultLabel})</span>
-                            ) : null}
-                          </label>
-                          <div className="flex items-center gap-1 bg-[#161920] border border-[#323846] rounded p-0.5 text-[10px]">
-                            <button
-                              type="button"
-                              onClick={() => onUpdateSelectedPaths({ overrideDrawGrayscale: true })}
-                              className={`px-2 py-0.5 rounded transition-colors ${modeToggleBtnClass(
-                                selGrayscale === true,
-                                selGrayscale === undefined && effectiveGrayscaleEnabled
-                              )}`}
-                            >
-                              {t.on}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => onUpdateSelectedPaths({ overrideDrawGrayscale: false })}
-                              className={`px-2 py-0.5 rounded transition-colors ${modeToggleBtnClass(
-                                selGrayscale === false,
-                                selGrayscale === undefined && !effectiveGrayscaleEnabled
-                              )}`}
-                            >
-                              {t.off}
-                            </button>
+                        <div className="tps-expand-group rounded-md p-2.5 space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <label className="text-[11px] text-slate-300">
+                              {t.grayscalePressureRange}{' '}
+                              {selGrayscale === 'mixed' ? (
+                                <span className="text-amber-400">({t.mixed})</span>
+                              ) : selGrayscale === undefined ? (
+                                <span className="text-slate-500">({t.defaultLabel})</span>
+                              ) : null}
+                            </label>
+                            <div className="flex items-center gap-1 bg-[#161920] border border-[#323846] rounded p-0.5 text-[10px]">
+                              <button
+                                type="button"
+                                onClick={() => onUpdateSelectedPaths({ overrideDrawGrayscale: true })}
+                                className={`px-2 py-0.5 rounded transition-colors ${modeToggleBtnClass(
+                                  selGrayscale === true,
+                                  selGrayscale === undefined && effectiveGrayscaleEnabled
+                                )}`}
+                              >
+                                {t.on}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => onUpdateSelectedPaths({ overrideDrawGrayscale: false })}
+                                className={`px-2 py-0.5 rounded transition-colors ${modeToggleBtnClass(
+                                  selGrayscale === false,
+                                  selGrayscale === undefined && !effectiveGrayscaleEnabled
+                                )}`}
+                              >
+                                {t.off}
+                              </button>
+                            </div>
                           </div>
-                        </div>
 
-                        {effectiveGrayscaleEnabled && (
-                          <div className="space-y-1.5 pt-0.5 text-[10px]">
+                          {effectiveGrayscaleEnabled && (
+                            <div className="tps-expand-group-body pt-2 space-y-1.5 text-[10px]">
                             <div className="flex justify-between">
                               <span className="text-slate-400">{t.rangeLabel}</span>
                               <span className="font-mono text-amber-400">
@@ -1424,6 +1443,7 @@ export function InspectorPanel({
                             </div>
                           </div>
                         )}
+                        </div>
                       </div>
                     </section>
                   )}
@@ -1431,10 +1451,10 @@ export function InspectorPanel({
               )}
 
               {/* Shared Feed Rate override */}
-              <section className="rounded-lg bg-[#0f1115] border border-[#343b49] overflow-hidden">
-                <div className="px-3 py-2 bg-[#1c2029] border-b border-[#262b36] flex items-center justify-between gap-2">
+              <section className="tps-zone-feed rounded-lg overflow-hidden">
+                <div className="tps-zone-hdr px-3 py-2 flex items-center justify-between gap-2">
                   <h3 className="text-xs font-semibold text-slate-100 flex items-center gap-1.5">
-                    <Gauge className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                    <Gauge className="w-3.5 h-3.5 text-orange-400 shrink-0" />
                     {t.feedOverride}
                   </h3>
                   {(() => {
@@ -1526,10 +1546,10 @@ export function InspectorPanel({
             const minPower = isLaserPowerLocked ? lockedLaserPowerPct : (imageLayer.minPowerPct ?? 0);
             const maxPower = isLaserPowerLocked ? lockedLaserPowerPct : imageLayer.engravePowerPct;
             return (
-              <section className="rounded-lg bg-[#0f1115] border border-[#343b49] overflow-hidden">
-                <div className="px-3 py-2 bg-[#1c2029] border-b border-[#262b36] flex items-center justify-between gap-2">
+              <section className="tps-zone-files rounded-lg overflow-hidden">
+                <div className="tps-zone-hdr px-3 py-2 flex items-center justify-between gap-2">
                   <h3 className="text-xs font-semibold text-slate-100 flex items-center gap-1.5 min-w-0">
-                    <ImageIcon className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                    <ImageIcon className="w-3.5 h-3.5 text-teal-400 shrink-0" />
                     <span className="truncate" title={imageLayer.fileName}>
                       {imageLayer.fileName}
                     </span>
@@ -1980,7 +2000,7 @@ export function InspectorPanel({
           })()}
 
           {/* Compact job estimate footer */}
-          <section className="pt-2 border-t border-[#262b36] space-y-1.5 text-xs">
+          <section className="tps-zone-estimate rounded-lg p-3 space-y-1.5 text-xs">
             <div className="flex justify-between">
               <span className="text-slate-400">{t.estimatedRuntime}</span>
               <span className="font-mono tabular-nums text-slate-100">

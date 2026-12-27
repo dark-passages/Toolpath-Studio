@@ -267,6 +267,307 @@ html.light .hover\:text-red-400:hover {
   color: #991b1b;
 }
 
+html.light .text-sky-400,
+html.light .text-sky-300 {
+  color: #0369a1;
+}
+
+html.light .text-cyan-400,
+html.light .text-cyan-300 {
+  color: #0e7490;
+}
+
+html.light .text-teal-400,
+html.light .text-teal-300 {
+  color: #0f766e;
+}
+
+html.light .text-indigo-400,
+html.light .text-indigo-300 {
+  color: #4338ca;
+}
+
+html.light .text-violet-400,
+html.light .text-violet-300 {
+  color: #6d28d9;
+}
+
+html.light .text-rose-400,
+html.light .text-rose-300 {
+  color: #be123c;
+}
+
+html.light .text-orange-400,
+html.light .text-orange-300 {
+  color: #c2410c;
+}
+
+/* Distinct section color-coding so each functional panel is visually scannable */
+.tps-zone-tabs {
+  background-color: #0b1019;
+  border: 1px solid #2b3f5c;
+}
+.tps-zone-tabs-active {
+  background-color: #1c314d;
+  color: #e0f2fe;
+  border: 1px solid #386594;
+}
+
+.tps-zone-jobtype {
+  background-color: #0e1118;
+  border: 1px solid #384152;
+}
+.tps-op-route-active {
+  background-color: rgba(245, 158, 11, 0.18);
+  color: #fcd34d;
+  border: 1px solid rgba(245, 158, 11, 0.48);
+}
+.tps-op-laser-active {
+  background-color: rgba(244, 63, 94, 0.18);
+  color: #fda4af;
+  border: 1px solid rgba(244, 63, 94, 0.48);
+}
+.tps-op-draw-active {
+  background-color: rgba(14, 165, 233, 0.18);
+  color: #7dd3fc;
+  border: 1px solid rgba(14, 165, 233, 0.48);
+}
+
+.tps-zone-table,
+.tps-zone-outline,
+.tps-zone-op-draw {
+  background-color: #0d1520;
+  border: 1px solid #243c57;
+}
+.tps-zone-table > .tps-zone-hdr,
+.tps-zone-outline > .tps-zone-hdr,
+.tps-zone-op-draw > .tps-zone-hdr {
+  background-color: #142336;
+  border-bottom: 1px solid #223852;
+}
+
+.tps-zone-material,
+.tps-zone-op-route {
+  background-color: #18130b;
+  border: 1px solid #4d3b1f;
+}
+.tps-zone-material > .tps-zone-hdr,
+.tps-zone-op-route > .tps-zone-hdr {
+  background-color: #261e11;
+  border-bottom: 1px solid #42321b;
+}
+
+.tps-zone-files,
+.tps-zone-hatch {
+  background-color: #0b1715;
+  border: 1px solid #1f4740;
+}
+.tps-zone-files > .tps-zone-hdr,
+.tps-zone-hatch > .tps-zone-hdr {
+  background-color: #122623;
+  border-bottom: 1px solid #1c3f39;
+}
+
+.tps-zone-tool {
+  background-color: #121221;
+  border: 1px solid #353863;
+}
+.tps-zone-tool > .tps-zone-hdr {
+  background-color: #1c1d36;
+  border-bottom: 1px solid #2e3157;
+}
+
+.tps-zone-health,
+.tps-zone-op-laser {
+  background-color: #1c1014;
+  border: 1px solid #542836;
+}
+.tps-zone-health > .tps-zone-hdr,
+.tps-zone-op-laser > .tps-zone-hdr {
+  background-color: #2b161e;
+  border-bottom: 1px solid #4a2330;
+}
+
+.tps-zone-filters {
+  background-color: #0b161b;
+  border: 1px solid #1f4252;
+}
+
+.tps-zone-group {
+  background-color: #0f131b;
+  border: 1px solid #2c3852;
+}
+.tps-zone-group-hdr {
+  background-color: #182030;
+}
+.tps-zone-group-hdr:hover {
+  background-color: #202a3f;
+}
+
+.tps-zone-grayscale {
+  background-color: #141120;
+  border: 1px solid #3d3261;
+}
+.tps-zone-grayscale > .tps-zone-hdr {
+  background-color: #201a34;
+  border-bottom: 1px solid #352c54;
+}
+
+.tps-zone-feed {
+  background-color: #19120d;
+  border: 1px solid #4f3523;
+}
+.tps-zone-feed > .tps-zone-hdr {
+  background-color: #281c14;
+  border-bottom: 1px solid #452e1e;
+}
+
+.tps-zone-estimate {
+  background-color: #10151f;
+  border: 1px solid #293448;
+}
+
+.tps-expand-group {
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background-color: rgba(0, 0, 0, 0.22);
+}
+.tps-expand-group-body {
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+/* Light mode equivalents for section zones */
+html.light .tps-zone-tabs {
+  background-color: #e2e8f0;
+  border-color: #cbd5e1;
+}
+html.light .tps-zone-tabs-active {
+  background-color: #ffffff;
+  color: #0c4a6e;
+  border-color: #7dd3fc;
+}
+
+html.light .tps-zone-jobtype {
+  background-color: #f8fafc;
+  border-color: #cbd5e1;
+}
+html.light .tps-op-route-active {
+  background-color: #fef3c7;
+  color: #92400e;
+  border-color: #f59e0b;
+}
+html.light .tps-op-laser-active {
+  background-color: #ffe4e6;
+  color: #9f1239;
+  border-color: #f43f5e;
+}
+html.light .tps-op-draw-active {
+  background-color: #e0f2fe;
+  color: #075985;
+  border-color: #0ea5e9;
+}
+
+html.light .tps-zone-table,
+html.light .tps-zone-outline,
+html.light .tps-zone-op-draw {
+  background-color: #f0f7ff;
+  border-color: #93c5fd;
+}
+html.light .tps-zone-table > .tps-zone-hdr,
+html.light .tps-zone-outline > .tps-zone-hdr,
+html.light .tps-zone-op-draw > .tps-zone-hdr {
+  background-color: #dbeafe;
+  border-bottom-color: #93c5fd;
+}
+
+html.light .tps-zone-material,
+html.light .tps-zone-op-route {
+  background-color: #fffbeb;
+  border-color: #fcd34d;
+}
+html.light .tps-zone-material > .tps-zone-hdr,
+html.light .tps-zone-op-route > .tps-zone-hdr {
+  background-color: #fef3c7;
+  border-bottom-color: #fcd34d;
+}
+
+html.light .tps-zone-files,
+html.light .tps-zone-hatch {
+  background-color: #f0fdfa;
+  border-color: #5eead4;
+}
+html.light .tps-zone-files > .tps-zone-hdr,
+html.light .tps-zone-hatch > .tps-zone-hdr {
+  background-color: #ccfbf1;
+  border-bottom-color: #5eead4;
+}
+
+html.light .tps-zone-tool {
+  background-color: #eef2ff;
+  border-color: #a5b4fc;
+}
+html.light .tps-zone-tool > .tps-zone-hdr {
+  background-color: #e0e7ff;
+  border-bottom-color: #a5b4fc;
+}
+
+html.light .tps-zone-health,
+html.light .tps-zone-op-laser {
+  background-color: #fff1f2;
+  border-color: #fda4af;
+}
+html.light .tps-zone-health > .tps-zone-hdr,
+html.light .tps-zone-op-laser > .tps-zone-hdr {
+  background-color: #ffe4e6;
+  border-bottom-color: #fda4af;
+}
+
+html.light .tps-zone-filters {
+  background-color: #ecfeff;
+  border-color: #67e8f9;
+}
+
+html.light .tps-zone-group {
+  background-color: #f8fafc;
+  border-color: #cbd5e1;
+}
+html.light .tps-zone-group-hdr {
+  background-color: #e2e8f0;
+}
+html.light .tps-zone-group-hdr:hover {
+  background-color: #cbd5e1;
+}
+
+html.light .tps-zone-grayscale {
+  background-color: #f5f3ff;
+  border-color: #c4b5fd;
+}
+html.light .tps-zone-grayscale > .tps-zone-hdr {
+  background-color: #ede9fe;
+  border-bottom-color: #c4b5fd;
+}
+
+html.light .tps-zone-feed {
+  background-color: #fff7ed;
+  border-color: #fdba74;
+}
+html.light .tps-zone-feed > .tps-zone-hdr {
+  background-color: #ffedd5;
+  border-bottom-color: #fdba74;
+}
+
+html.light .tps-zone-estimate {
+  background-color: #e2e8f0;
+  border-color: #cbd5e1;
+}
+
+html.light .tps-expand-group {
+  border-color: rgba(15, 23, 42, 0.18);
+  background-color: rgba(255, 255, 255, 0.65);
+}
+html.light .tps-expand-group-body {
+  border-top-color: rgba(15, 23, 42, 0.12);
+}
+
 /* Toolpath Studio logo loading / calculating animation */
 @keyframes tps-trace-flow {
   from {
