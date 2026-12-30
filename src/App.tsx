@@ -56,6 +56,7 @@ import {
 } from './utils/svgParser';
 import { BrandLogoController } from './components/BrandLogo';
 import { CanvasViewport } from './components/CanvasViewport';
+import { ChangelogView } from './components/ChangelogView';
 import { DiagnosticsView } from './components/DiagnosticsView';
 import { ImageImportModal } from './components/ImageImportModal';
 import { InspectorPanel, type PathOverridePatch } from './components/InspectorPanel';
@@ -561,6 +562,7 @@ export default function App() {
             widthMm: nextProcessed.widthMm,
             heightMm: nextProcessed.heightMm,
             runs: nextProcessed.runs,
+            heightField: nextProcessed.heightField,
           }
         : null;
 
@@ -741,21 +743,11 @@ export default function App() {
           img.onload = () => {
             const natW = img.naturalWidth || 100;
             const natH = img.naturalHeight || 100;
-            const aspect = natH / natW;
-            const vecBounds = svgDoc.bounds;
-            const hasVec =
-              Boolean(vecBounds) &&
-              svgDoc.paths.length > 0 &&
-              vecBounds!.width > 5 &&
-              vecBounds!.height > 5;
-            const baseWidthMm =
-              hasVec && vecBounds ? Math.max(20, Math.round(vecBounds.width * 0.6)) : 150;
-            const rawOffX =
-              hasVec && vecBounds ? vecBounds.minX + vecBounds.width / 2 : 0;
-            const rawOffY =
-              hasVec && vecBounds ? vecBounds.minY + vecBounds.height / 2 : 0;
-            const offsetXMm = Math.abs(rawOffX) < 0.05 ? 0 : Number(rawOffX.toFixed(1));
-            const offsetYMm = Math.abs(rawOffY) < 0.05 ? 0 : Number(rawOffY.toFixed(1));
+            const pxPerMm =
+              settings.operation === 'laser' ? 10 : settings.operation === 'draw' ? 4 : 4;
+            const baseWidthMm = Math.max(5, Number((natW / pxPerMm).toFixed(1)));
+            const offsetXMm = 0;
+            const offsetYMm = 0;
 
             const defaultDither = getDitherOptionsForOp(settings.operation)[0].id;
             const defaultMaxDepth = Math.min(3, Math.max(0.5, settings.stockThicknessMm));
@@ -768,6 +760,8 @@ export default function App() {
                 naturalHeight: natH,
                 baseWidthMm,
                 scalePct: 100,
+                scaleYPct: 100,
+                lockAspectRatio: true,
                 offsetXMm,
                 offsetYMm,
                 ditherMode: defaultDither,
@@ -805,8 +799,7 @@ export default function App() {
       machine.maxFeedXY,
       settings.laserPowerPct,
       settings.operation,
-      svgDoc.bounds,
-      svgDoc.paths.length,
+      settings.stockThicknessMm,
     ]
   );
 
@@ -1143,9 +1136,31 @@ export default function App() {
       settings.operation === 'draw' && settings.drawColorFilter
         ? `_${settings.drawColorFilter.replace(/[^a-zA-Z0-9]+/g, '')}`
         : '';
-    a.download = `${baseName}_${settings.operation}${colorTag}_${machine.id}.gcode`;
+    const reliefPassTag =
+      settings.operation === 'route' &&
+      imageLayer?.enabled &&
+      (imageLayer.carveMode === 'rough' || imageLayer.carveMode === 'finish')
+        ? `_${imageLayer.carveMode}`
+        : '';
+    a.download = `${baseName}_${settings.operation}${reliefPassTag}${colorTag}_${machine.id}.gcode`;
     a.click();
     URL.revokeObjectURL(url);
+    if (
+      settings.operation === 'route' &&
+      imageLayer?.enabled &&
+      imageLayer.carveMode === 'rough' &&
+      activeTool
+    ) {
+      setImageLayer((prev) =>
+        prev
+          ? {
+              ...prev,
+              roughedWithBitMm: activeTool.diameterMm,
+              roughedWithBitKind: activeTool.kind,
+            }
+          : prev
+      );
+    }
   };
 
   const errCount = diagnostics.filter((d) => d.severity === 'error').length;
@@ -1490,6 +1505,7 @@ export default function App() {
                   ]
                 : []),
               { id: 'updates', label: t.navDevice },
+              { id: 'changelog', label: t.navUpdates },
             ] as { id: AppTab; label: string }[]
           ).map((item) => (
             <button
@@ -2145,6 +2161,7 @@ export default function App() {
                 settings={settings}
                 activeMaterial={activeMaterial}
                 activeTool={activeTool}
+                allTools={allTools}
                 feedsCalc={feedsCalc}
                 selectedPaths={svgDoc.paths.filter((p) => selectedPathIds.has(p.id))}
                 onUpdateSelectedPaths={(patch: PathOverridePatch) =>
@@ -2337,6 +2354,8 @@ export default function App() {
           onSelectDevice={handleSelectDevice}
         />
       )}
+
+      {activeTab === 'changelog' && <ChangelogView />}
     </div>
     </LanguageProvider>
   );

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import {
+  AlertTriangle,
   AlignCenter,
   Calculator,
   Check,
@@ -10,13 +11,16 @@ import {
   Gauge,
   Grid3x3,
   Image as ImageIcon,
+  Lock,
   MousePointerClick,
   PenTool,
   RefreshCw,
   RotateCcw,
+  ShieldCheck,
   Sliders,
   Square,
   Trash2,
+  Unlock,
 } from 'lucide-react';
 import { useI18n } from '../i18n/LanguageContext';
 import type {
@@ -32,6 +36,7 @@ import type {
   ToolpathSettings,
 } from '../types/cnc';
 import { getDitherOptionsForOp, type ImageLayerState } from '../utils/imageDither';
+import { getEffectiveRadiusAtDepth } from '../utils/reliefGouge';
 import { NumericInput } from './NumericInput';
 import {
   calculateLaserSettings,
@@ -87,6 +92,7 @@ interface InspectorPanelProps {
   settings: ToolpathSettings;
   activeMaterial?: MaterialPreset;
   activeTool?: ToolBit;
+  allTools?: ToolBit[];
   feedsCalc?: FeedsCalculationResult;
   selectedPaths: ParsedSvgPath[];
   onUpdateSelectedPaths: (patch: PathOverridePatch) => void;
@@ -120,6 +126,7 @@ export function InspectorPanel({
   settings,
   activeMaterial,
   activeTool,
+  allTools = [],
   feedsCalc,
   selectedPaths,
   onUpdateSelectedPaths,
@@ -1666,32 +1673,441 @@ export function InspectorPanel({
                   </div>
                 </div>
 
-                {settings.operation === 'route' && (
-                  <div className="grid grid-cols-2 gap-2">
-                    <div>
-                      <label className="block text-[10px] text-slate-400 mb-0.5">{t.minDepthMm}</label>
-                      <NumericInput
-                        min={0}
-                        max={maxDepth}
-                        decimals={2}
-                        value={minDepth}
-                        onCommit={(val) => onUpdateImageLayer?.({ minDepthMm: val })}
-                        className="w-full bg-[#161920] border border-[#323846] focus:border-amber-500 focus:outline-none rounded-md px-2 py-1 text-xs font-mono tabular-nums text-slate-100"
-                      />
+                {settings.operation === 'route' && (() => {
+                  const carveMode: 'full' | 'rough' | 'finish' = imageLayer.carveMode ?? 'full';
+                  const stockLeave = imageLayer.stockToLeaveMm ?? 0.25;
+                  const rememberedRoughDia =
+                    imageLayer.roughedWithBitMm ??
+                    Math.max(activeTool ? Math.round(activeTool.diameterMm * 2 * 10) / 10 : 6, 6);
+                  const relief = toolpath.reliefAnalysis;
+                  const suggestedDia = relief?.suggestedBitDiameterMm;
+                  const curEffDia = activeTool
+                    ? 2 * getEffectiveRadiusAtDepth(activeTool, maxDepth)
+                    : 6;
+                  const cncOpTools = allTools.filter(
+                    (tl) => tl.kind === 'endmill' || tl.kind === 'ballnose' || tl.kind === 'vbit'
+                  );
+                  const customCncTools = cncOpTools.filter((tl) => tl.isCustom);
+                  const visibleCncTools = customCncTools.length > 0 ? customCncTools : cncOpTools;
+                  const smallerTools = visibleCncTools
+                    .filter((tl) => {
+                      if (activeTool && tl.id === activeTool.id) return false;
+                      const effDia = 2 * getEffectiveRadiusAtDepth(tl, maxDepth);
+                      return effDia < curEffDia - 0.15;
+                    })
+                    .sort((a, b) => {
+                      const target = suggestedDia ?? curEffDia * 0.5;
+                      const aEff = 2 * getEffectiveRadiusAtDepth(a, maxDepth);
+                      const bEff = 2 * getEffectiveRadiusAtDepth(b, maxDepth);
+                      const aDiff = Math.abs(aEff - target);
+                      const bDiff = Math.abs(bEff - target);
+                      if (Math.abs(aDiff - bDiff) > 0.25) return aDiff - bDiff;
+                      const rank = (k: ToolBit['kind']) => (k === 'ballnose' ? 0 : k === 'vbit' ? 1 : 2);
+                      return rank(a.kind) - rank(b.kind);
+                    });
+                  const matchingTools = smallerTools.filter((tl) => {
+                    if (suggestedDia === undefined) return true;
+                    const effDia = 2 * getEffectiveRadiusAtDepth(tl, maxDepth);
+                    return effDia <= suggestedDia + 0.15;
+                  });
+                  const bestMatchingTool = matchingTools[0];
+                  const bestFallbackTool = !bestMatchingTool ? smallerTools[0] : undefined;
+                  const formatToolLabel = (tl: ToolBit) =>
+                    tl.kind === 'vbit'
+                      ? `${tl.angleDeg ?? 60}° V-bit`
+                      : tl.kind === 'ballnose'
+                      ? `${tl.diameterMm} mm ball-nose`
+                      : `${tl.diameterMm} mm bit`;
+                  const recommendedFinishBitLabel =
+                    suggestedDia !== undefined
+                      ? `≤ ${suggestedDia} mm ${relief?.suggestedBitKind === 'vbit' ? '60° V-bit' : 'ball-nose'}`
+                      : undefined;
+
+                  return (
+                    <div className="space-y-2.5">
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label className="block text-[10px] text-slate-400 mb-0.5">{t.minDepthMm}</label>
+                          <NumericInput
+                            min={0}
+                            max={maxDepth}
+                            decimals={2}
+                            value={minDepth}
+                            onCommit={(val) => onUpdateImageLayer?.({ minDepthMm: val })}
+                            className="w-full bg-[#161920] border border-[#323846] focus:border-amber-500 focus:outline-none rounded-md px-2 py-1 text-xs font-mono tabular-nums text-slate-100"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] text-slate-400 mb-0.5">{t.maxDepthMm}</label>
+                          <NumericInput
+                            min={Math.max(0.1, minDepth)}
+                            max={maxAllowedDepth}
+                            decimals={2}
+                            value={maxDepth}
+                            onCommit={(val) => onUpdateImageLayer?.({ maxDepthMm: val })}
+                            className="w-full bg-[#161920] border border-[#323846] focus:border-amber-500 focus:outline-none rounded-md px-2 py-1 text-xs font-mono tabular-nums text-slate-100"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="tps-expand-group rounded-md p-2.5 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] text-slate-300 flex items-center gap-1">
+                            <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                            {t.carvePass}
+                          </span>
+                          <div className="flex items-center gap-0.5 bg-[#161920] border border-[#323846] rounded p-0.5 text-[10px]">
+                            {(['full', 'rough', 'finish'] as const).map((mode) => (
+                              <button
+                                key={mode}
+                                type="button"
+                                onClick={() =>
+                                  onUpdateImageLayer?.({
+                                    carveMode: mode,
+                                    ...(mode === 'rough' && activeTool
+                                      ? {
+                                          roughedWithBitMm: activeTool.diameterMm,
+                                          roughedWithBitKind: activeTool.kind,
+                                        }
+                                      : {}),
+                                  })
+                                }
+                                className={`px-2 py-0.5 rounded transition-colors ${
+                                  carveMode === mode
+                                    ? 'bg-amber-500 text-slate-950 font-semibold'
+                                    : 'text-slate-400 hover:text-slate-200'
+                                }`}
+                              >
+                                {mode === 'full'
+                                  ? t.carveFull
+                                  : mode === 'rough'
+                                  ? t.carveRough
+                                  : t.carveFinish}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        {carveMode === 'full' && (() => {
+                          const defaultFullStepPct =
+                            activeTool?.kind === 'ballnose'
+                              ? 20
+                              : activeTool?.kind === 'endmill'
+                              ? 35
+                              : 15;
+                          const fullStepPct = imageLayer.fullStepoverPct ?? defaultFullStepPct;
+                          const fullPerimOn = imageLayer.fullPerimeter ?? true;
+                          return (
+                            <div className="tps-expand-group-body pt-2 space-y-1.5">
+                              <div className="flex items-center justify-between gap-2">
+                                <label className="text-[10px] text-slate-400">{t.roughStepoverPct}</label>
+                                <NumericInput
+                                  min={5}
+                                  max={90}
+                                  integer
+                                  value={fullStepPct}
+                                  onCommit={(val) => onUpdateImageLayer?.({ fullStepoverPct: val })}
+                                  className="w-20 bg-[#161920] border border-[#323846] focus:border-amber-500 focus:outline-none rounded px-1.5 py-0.5 text-[11px] font-mono tabular-nums text-slate-100 text-right"
+                                />
+                              </div>
+                              <div className="flex items-center justify-between gap-2">
+                                <label className="text-[10px] text-slate-400">{t.roughPerimeterFirst}</label>
+                                <div className="flex items-center gap-0.5 bg-[#161920] border border-[#323846] rounded p-0.5 text-[10px]">
+                                  <button
+                                    type="button"
+                                    onClick={() => onUpdateImageLayer?.({ fullPerimeter: true })}
+                                    className={`px-2 py-0.5 rounded transition-colors ${
+                                      fullPerimOn
+                                        ? 'bg-amber-500 text-slate-950 font-semibold'
+                                        : 'text-slate-400 hover:text-slate-200'
+                                    }`}
+                                  >
+                                    {t.on}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => onUpdateImageLayer?.({ fullPerimeter: false })}
+                                    className={`px-2 py-0.5 rounded transition-colors ${
+                                      !fullPerimOn
+                                        ? 'bg-amber-500 text-slate-950 font-semibold'
+                                        : 'text-slate-400 hover:text-slate-200'
+                                    }`}
+                                  >
+                                    {t.off}
+                                  </button>
+                                </div>
+                              </div>
+                              {relief && relief.carveMode === 'full' && relief.fullRowCount !== undefined && (
+                                <p className="text-[10px] text-slate-400 leading-snug">
+                                  {relief.fullStepoverMm} mm spacing · {relief.fullRowCount} of {relief.totalRowCount} lines
+                                  {fullPerimOn && (relief.fullPerimeterLoops ?? 0) > 0
+                                    ? ` · ${relief.fullPerimeterLoops} perimeter loop${relief.fullPerimeterLoops === 1 ? '' : 's'}`
+                                    : ''}
+                                </p>
+                              )}
+                            </div>
+                          );
+                        })()}
+
+                        {carveMode === 'rough' && (() => {
+                          const defaultRoughStepPct =
+                            activeTool?.kind === 'endmill'
+                              ? 70
+                              : activeTool?.kind === 'ballnose'
+                              ? 45
+                              : 30;
+                          const roughStepPct = imageLayer.roughStepoverPct ?? defaultRoughStepPct;
+                          const roughPerimOn = imageLayer.roughPerimeter ?? true;
+                          return (
+                            <div className="tps-expand-group-body pt-2 space-y-1.5">
+                              <div className="flex items-center justify-between gap-2">
+                                <label className="text-[10px] text-slate-400">{t.stockToLeaveMm}</label>
+                                <NumericInput
+                                  min={0.05}
+                                  max={2}
+                                  decimals={2}
+                                  value={stockLeave}
+                                  onCommit={(val) => onUpdateImageLayer?.({ stockToLeaveMm: val })}
+                                  className="w-20 bg-[#161920] border border-[#323846] focus:border-amber-500 focus:outline-none rounded px-1.5 py-0.5 text-[11px] font-mono tabular-nums text-slate-100 text-right"
+                                />
+                              </div>
+                              <div className="flex items-center justify-between gap-2">
+                                <label className="text-[10px] text-slate-400">{t.roughStepoverPct}</label>
+                                <NumericInput
+                                  min={15}
+                                  max={90}
+                                  integer
+                                  value={roughStepPct}
+                                  onCommit={(val) => onUpdateImageLayer?.({ roughStepoverPct: val })}
+                                  className="w-20 bg-[#161920] border border-[#323846] focus:border-amber-500 focus:outline-none rounded px-1.5 py-0.5 text-[11px] font-mono tabular-nums text-slate-100 text-right"
+                                />
+                              </div>
+                              <div className="flex items-center justify-between gap-2">
+                                <label className="text-[10px] text-slate-400">{t.roughPerimeterFirst}</label>
+                                <div className="flex items-center gap-0.5 bg-[#161920] border border-[#323846] rounded p-0.5 text-[10px]">
+                                  <button
+                                    type="button"
+                                    onClick={() => onUpdateImageLayer?.({ roughPerimeter: true })}
+                                    className={`px-2 py-0.5 rounded transition-colors ${
+                                      roughPerimOn
+                                        ? 'bg-amber-500 text-slate-950 font-semibold'
+                                        : 'text-slate-400 hover:text-slate-200'
+                                    }`}
+                                  >
+                                    {t.on}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => onUpdateImageLayer?.({ roughPerimeter: false })}
+                                    className={`px-2 py-0.5 rounded transition-colors ${
+                                      !roughPerimOn
+                                        ? 'bg-amber-500 text-slate-950 font-semibold'
+                                        : 'text-slate-400 hover:text-slate-200'
+                                    }`}
+                                  >
+                                    {t.off}
+                                  </button>
+                                </div>
+                              </div>
+                              {relief && relief.carveMode === 'rough' && relief.roughRowCount !== undefined && (
+                                <p className="text-[10px] text-slate-400 leading-snug">
+                                  {relief.roughStepoverMm} mm spacing · {relief.roughRowCount} of {relief.totalRowCount} lines
+                                  {roughPerimOn && (relief.roughPerimeterLoops ?? 0) > 0
+                                    ? ` · ${relief.roughPerimeterLoops} perimeter loop${relief.roughPerimeterLoops === 1 ? '' : 's'}`
+                                    : ''}
+                                </p>
+                              )}
+                            </div>
+                          );
+                        })()}
+
+                        {carveMode === 'finish' && (() => {
+                          const defaultFinishStepPct =
+                            activeTool?.kind === 'ballnose'
+                              ? 20
+                              : activeTool?.kind === 'endmill'
+                              ? 30
+                              : 15;
+                          const finishStepPct = imageLayer.finishStepoverPct ?? defaultFinishStepPct;
+                          const finishPerimOn = imageLayer.finishPerimeter ?? true;
+                          const hasFinishWork =
+                            ((relief?.restSpanCount ?? 0) > 0) ||
+                            ((relief?.finishPerimeterLoops ?? 0) > 0);
+                          return (
+                            <div className="tps-expand-group-body pt-2 space-y-1.5">
+                              <div className="flex items-center justify-between gap-2">
+                                <label className="text-[10px] text-slate-400">{t.roughedWithBitMm}</label>
+                                <NumericInput
+                                  min={0.5}
+                                  max={25}
+                                  decimals={2}
+                                  value={rememberedRoughDia}
+                                  onCommit={(val) =>
+                                    onUpdateImageLayer?.({
+                                      roughedWithBitMm: val,
+                                      roughedWithBitKind: imageLayer.roughedWithBitKind ?? 'endmill',
+                                    })
+                                  }
+                                  className="w-20 bg-[#161920] border border-[#323846] focus:border-amber-500 focus:outline-none rounded px-1.5 py-0.5 text-[11px] font-mono tabular-nums text-slate-100 text-right"
+                                />
+                              </div>
+                              <div className="flex items-center justify-between gap-2">
+                                <label className="text-[10px] text-slate-400">{t.roughStepoverPct}</label>
+                                <NumericInput
+                                  min={5}
+                                  max={70}
+                                  integer
+                                  value={finishStepPct}
+                                  onCommit={(val) => onUpdateImageLayer?.({ finishStepoverPct: val })}
+                                  className="w-20 bg-[#161920] border border-[#323846] focus:border-amber-500 focus:outline-none rounded px-1.5 py-0.5 text-[11px] font-mono tabular-nums text-slate-100 text-right"
+                                />
+                              </div>
+                              <div className="flex items-center justify-between gap-2">
+                                <label className="text-[10px] text-slate-400">{t.roughPerimeterFirst}</label>
+                                <div className="flex items-center gap-0.5 bg-[#161920] border border-[#323846] rounded p-0.5 text-[10px]">
+                                  <button
+                                    type="button"
+                                    onClick={() => onUpdateImageLayer?.({ finishPerimeter: true })}
+                                    className={`px-2 py-0.5 rounded transition-colors ${
+                                      finishPerimOn
+                                        ? 'bg-amber-500 text-slate-950 font-semibold'
+                                        : 'text-slate-400 hover:text-slate-200'
+                                    }`}
+                                  >
+                                    {t.on}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => onUpdateImageLayer?.({ finishPerimeter: false })}
+                                    className={`px-2 py-0.5 rounded transition-colors ${
+                                      !finishPerimOn
+                                        ? 'bg-amber-500 text-slate-950 font-semibold'
+                                        : 'text-slate-400 hover:text-slate-200'
+                                    }`}
+                                  >
+                                    {t.off}
+                                  </button>
+                                </div>
+                              </div>
+                              {relief && relief.carveMode === 'finish' && (
+                                <p
+                                  className={`text-[10px] leading-snug ${
+                                    !hasFinishWork ? 'text-amber-400' : 'text-slate-400'
+                                  }`}
+                                >
+                                  {!hasFinishWork
+                                    ? `No deeper detail left than the ${rememberedRoughDia.toFixed(2)} mm roughing bit.`
+                                    : (
+                                      <>
+                                        Rest pass skips {relief.restSkippedPct ?? 0}% already cleared by the {rememberedRoughDia.toFixed(2)} mm bit.
+                                        {relief.finishRowCount !== undefined && (
+                                          <>
+                                            <br />
+                                            {relief.finishStepoverMm} mm spacing · {relief.finishRowCount} of {relief.totalRowCount} lines
+                                            {finishPerimOn && (relief.finishPerimeterLoops ?? 0) > 0
+                                              ? ` · ${relief.finishPerimeterLoops} perimeter loop${relief.finishPerimeterLoops === 1 ? '' : 's'}`
+                                              : ''}
+                                          </>
+                                        )}
+                                      </>
+                                    )}
+                                </p>
+                              )}
+                            </div>
+                          );
+                        })()}
+                      </div>
+
+                      {relief && relief.needsSmallerBit && carveMode !== 'finish' && (
+                        <div className="bg-amber-500/10 border border-amber-500/35 rounded-md p-2.5 space-y-2">
+                          <div className="flex items-start gap-1.5">
+                            <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" />
+                            <div className="space-y-0.5 min-w-0">
+                              <div className="text-[11px] font-semibold text-amber-300 leading-tight">
+                                {t.smallerBitNeeded}
+                              </div>
+                              <p className="text-[10px] text-slate-300 leading-snug">
+                                Gouge protection leaves <span className="font-mono">{relief.blockedAreaPct}%</span> of fine detail uncut (up to <span className="font-mono">{relief.maxBlockedMm} mm</span> deep).
+                                {recommendedFinishBitLabel && (
+                                  <>
+                                    {' '}Suggested: <span className="font-mono text-amber-300">{recommendedFinishBitLabel}</span>.
+                                  </>
+                                )}
+                              </p>
+                              {!bestMatchingTool && recommendedFinishBitLabel && (
+                                <p className="text-[10px] text-slate-400 leading-snug">
+                                  No bit ≤ {suggestedDia} mm is in your tool library yet.
+                                </p>
+                              )}
+                            </div>
+                          </div>
+                          <div className="flex flex-wrap gap-1.5">
+                            {carveMode === 'full' && activeTool && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onUpdateImageLayer?.({
+                                    carveMode: 'rough',
+                                    roughedWithBitMm: activeTool.diameterMm,
+                                    roughedWithBitKind: activeTool.kind,
+                                    stockToLeaveMm: stockLeave,
+                                  })
+                                }
+                                className="px-2 py-1 rounded border border-amber-500/40 bg-[#161920] hover:bg-[#1f2430] text-[10px] font-medium text-amber-300 transition-colors"
+                              >
+                                Rough with {activeTool.diameterMm} mm
+                              </button>
+                            )}
+                            {bestMatchingTool && onUpdateSettings && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (activeTool) {
+                                    onUpdateImageLayer?.({
+                                      carveMode: 'finish',
+                                      roughedWithBitMm: activeTool.diameterMm,
+                                      roughedWithBitKind: activeTool.kind,
+                                    });
+                                  }
+                                  onUpdateSettings({ toolId: bestMatchingTool.id });
+                                }}
+                                className="px-2 py-1 rounded bg-amber-500 hover:bg-amber-400 text-[10px] font-semibold text-slate-950 transition-colors"
+                              >
+                                Finish with {formatToolLabel(bestMatchingTool)}
+                              </button>
+                            )}
+                            {bestFallbackTool && onUpdateSettings && (
+                              <button
+                                type="button"
+                                title="Smaller than the current bit, though still larger than the recommended size"
+                                onClick={() => {
+                                  if (activeTool) {
+                                    onUpdateImageLayer?.({
+                                      carveMode: 'finish',
+                                      roughedWithBitMm: activeTool.diameterMm,
+                                      roughedWithBitKind: activeTool.kind,
+                                    });
+                                  }
+                                  onUpdateSettings({ toolId: bestFallbackTool.id });
+                                }}
+                                className="px-2 py-1 rounded border border-[#323846] bg-[#161920] hover:bg-[#1f2430] text-[10px] font-medium text-slate-200 transition-colors"
+                              >
+                                Step down to {formatToolLabel(bestFallbackTool)}
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      )}
+
+                      {relief && !relief.needsSmallerBit && (
+                        <p className="text-[10px] text-emerald-400/90 flex items-center gap-1 leading-snug">
+                          <ShieldCheck className="w-3 h-3 shrink-0" />
+                          {t.gougeProtected} · {relief.reachableDetailPct}% of relief detail reachable
+                        </p>
+                      )}
                     </div>
-                    <div>
-                      <label className="block text-[10px] text-slate-400 mb-0.5">{t.maxDepthMm}</label>
-                      <NumericInput
-                        min={Math.max(0.1, minDepth)}
-                        max={maxAllowedDepth}
-                        decimals={2}
-                        value={maxDepth}
-                        onCommit={(val) => onUpdateImageLayer?.({ maxDepthMm: val })}
-                        className="w-full bg-[#161920] border border-[#323846] focus:border-amber-500 focus:outline-none rounded-md px-2 py-1 text-xs font-mono tabular-nums text-slate-100"
-                      />
-                    </div>
-                  </div>
-                )}
+                  );
+                })()}
 
                 {settings.operation === 'draw' && (
                   <div className="grid grid-cols-2 gap-2">
@@ -1809,16 +2225,20 @@ export function InspectorPanel({
                       ? imageLayer.naturalHeight / imageLayer.naturalWidth
                       : 1;
                   const baseH = Math.max(1, baseW * aspect);
-                  const curW = imageSizeMm?.widthMm ?? baseW * (imageLayer.scalePct / 100);
-                  const curH = imageSizeMm?.heightMm ?? baseH * (imageLayer.scalePct / 100);
+                  const lockAspect = imageLayer.lockAspectRatio ?? true;
+                  const curScaleX = imageLayer.scalePct;
+                  const curScaleY = lockAspect ? imageLayer.scalePct : (imageLayer.scaleYPct ?? imageLayer.scalePct);
+                  const curW = imageSizeMm?.widthMm ?? baseW * (curScaleX / 100);
+                  const curH = imageSizeMm?.heightMm ?? baseH * (curScaleY / 100);
                   const machineOrigin = getMachineOrigin(machine);
                   const cornerMode = isCornerOrigin(machineOrigin);
                   const originLbl = getOriginLabel(machineOrigin);
 
-                  const getImgElemBounds = (scalePctVal: number) => {
-                    const s = Math.max(0.01, scalePctVal / 100);
-                    const wScaled = Math.max(5, baseW * s);
-                    const hScaled = wScaled * aspect;
+                  const getImgElemBounds = (sxPct: number, syPct: number) => {
+                    const sx = Math.max(0.01, sxPct / 100);
+                    const sy = Math.max(0.01, syPct / 100);
+                    const wScaled = Math.max(5, baseW * sx);
+                    const hScaled = Math.max(5, baseH * sy);
                     return {
                       minX: -wScaled / 2,
                       maxX: wScaled / 2,
@@ -1827,7 +2247,7 @@ export function InspectorPanel({
                     };
                   };
 
-                  const curImgBounds = getImgElemBounds(imageLayer.scalePct);
+                  const curImgBounds = getImgElemBounds(curScaleX, curScaleY);
                   const imgDisplayOffset = elementInternalToDisplayOffset(
                     machineOrigin,
                     settings.stockWidthMm,
@@ -1844,9 +2264,10 @@ export function InspectorPanel({
                     settings.originOffsetX,
                     settings.originOffsetY
                   );
-                  const handleImgScaleChange = (rawScalePct: number) => {
-                    const nextScale = Math.max(5, Math.min(1000, rawScalePct));
-                    const nextImgBounds = getImgElemBounds(nextScale);
+                  const commitImgScale = (rawScaleX: number, rawScaleY: number, nextLock = lockAspect) => {
+                    const nextScaleX = Math.max(5, Math.min(1000, rawScaleX));
+                    const nextScaleY = nextLock ? nextScaleX : Math.max(5, Math.min(1000, rawScaleY));
+                    const nextImgBounds = getImgElemBounds(nextScaleX, nextScaleY);
                     const nextDispBounds = getElementDisplayOffsetBounds(
                       machineOrigin,
                       settings.stockWidthMm,
@@ -1872,7 +2293,9 @@ export function InspectorPanel({
                       Math.max(nextDispBounds.minY, Math.min(nextDispBounds.maxY, curDisp.y))
                     );
                     onUpdateImageLayer?.({
-                      scalePct: nextScale,
+                      scalePct: nextScaleX,
+                      scaleYPct: nextScaleY,
+                      lockAspectRatio: nextLock,
                       offsetXMm: nextInt.x,
                       offsetYMm: nextInt.y,
                     });
@@ -1880,24 +2303,50 @@ export function InspectorPanel({
 
                   return (
                     <div className="pt-2 border-t border-[#262b36] space-y-2">
-                      <div className="grid grid-cols-3 gap-1.5">
+                      <div className="grid grid-cols-[1fr_auto_1fr_1fr] gap-1 items-end">
                         <div>
                           <label className="block text-[10px] text-slate-400 mb-0.5">{t.width}</label>
                           <NumericInput
                             min={5}
                             decimals={1}
                             value={curW}
-                            onCommit={(nextW) => handleImgScaleChange((nextW / baseW) * 100)}
+                            onCommit={(nextW) => {
+                              const nextSX = (nextW / baseW) * 100;
+                              commitImgScale(nextSX, lockAspect ? nextSX : curScaleY);
+                            }}
                             className="w-full bg-[#161920] border border-[#323846] focus:border-amber-500 focus:outline-none rounded px-1.5 py-1 text-[11px] font-mono tabular-nums"
                           />
                         </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            commitImgScale(curScaleX, curScaleX, !lockAspect)
+                          }
+                          title={
+                            lockAspect
+                              ? 'Aspect ratio locked — click to unlock'
+                              : 'Aspect ratio unlocked — click to lock and restore aspect ratio'
+                          }
+                          aria-label={lockAspect ? 'Unlock aspect ratio' : 'Lock aspect ratio'}
+                          aria-pressed={lockAspect}
+                          className={`h-[26px] w-[24px] flex items-center justify-center rounded border transition-colors ${
+                            lockAspect
+                              ? 'border-amber-500/50 bg-amber-500/10 text-amber-400 hover:bg-amber-500/20'
+                              : 'border-[#323846] bg-[#161920] text-slate-500 hover:text-slate-200 hover:bg-[#1f2430]'
+                          }`}
+                        >
+                          {lockAspect ? <Lock className="w-3 h-3" /> : <Unlock className="w-3 h-3" />}
+                        </button>
                         <div>
                           <label className="block text-[10px] text-slate-400 mb-0.5">{t.height}</label>
                           <NumericInput
                             min={5}
                             decimals={1}
                             value={curH}
-                            onCommit={(nextH) => handleImgScaleChange((nextH / baseH) * 100)}
+                            onCommit={(nextH) => {
+                              const nextSY = (nextH / baseH) * 100;
+                              commitImgScale(lockAspect ? nextSY : curScaleX, nextSY);
+                            }}
                             className="w-full bg-[#161920] border border-[#323846] focus:border-amber-500 focus:outline-none rounded px-1.5 py-1 text-[11px] font-mono tabular-nums"
                           />
                         </div>
@@ -1908,7 +2357,10 @@ export function InspectorPanel({
                             max={1000}
                             decimals={1}
                             value={imageLayer.scalePct}
-                            onCommit={(val) => handleImgScaleChange(val)}
+                            onCommit={(val) => {
+                              const ratio = curScaleX > 0 ? curScaleY / curScaleX : 1;
+                              commitImgScale(val, lockAspect ? val : val * ratio);
+                            }}
                             className="w-full bg-[#161920] border border-[#323846] focus:border-amber-500 focus:outline-none rounded px-1.5 py-1 text-[11px] font-mono tabular-nums"
                           />
                         </div>

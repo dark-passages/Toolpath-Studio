@@ -3,6 +3,7 @@ import type {
   CutSide,
   GCodeSegment,
   GeneratedGCodeResult,
+  ImageReliefAnalysis,
   MachineProfile,
   ParsedSvgPath,
   Point2D,
@@ -14,6 +15,15 @@ import { getColorLaserPowerPct, getColorPenS } from './laserCalculator';
 import { calculatePenYOffsetMm } from './penOffset';
 import type { ProcessedImageLayer } from './imageDither';
 import { getGcodeOriginShift, getMachineOrigin, isCornerOrigin } from './bedOrigin';
+import {
+  analyzeReliefToolFit,
+  buildSurfaceDepthField,
+  computeSafeTipDepthField,
+  computeSweptDepthField,
+  extractSafePerimeterLoops,
+  getEffectiveRadiusAtDepth,
+  traceSafeLinkCells,
+} from './reliefGouge';
 
 function signedArea(pts: Point2D[]): number {
   let area = 0;
@@ -1660,7 +1670,7 @@ export function generateGCodeAndToolpath(params: {
   settings: ToolpathSettings;
   tool: ToolBit;
   machine: MachineProfile;
-  imageLayer?: Pick<ProcessedImageLayer, 'layer' | 'widthMm' | 'heightMm' | 'runs'> | null;
+  imageLayer?: Pick<ProcessedImageLayer, 'layer' | 'widthMm' | 'heightMm' | 'runs' | 'heightField'> | null;
 }): GeneratedGCodeResult {
   const { paths, settings, tool, machine, imageLayer } = params;
   const dec = settings.decimalPlaces;
@@ -1701,6 +1711,7 @@ export function generateGCodeAndToolpath(params: {
   let clampedMoveCount = 0;
   let maxFeedUsed = 0;
   let maxDepth = 0;
+  let reliefAnalysis: ImageReliefAnalysis | undefined;
   let lastModalX: string | null = null;
   let lastModalY: string | null = null;
   let lastModalZ: string | null = null;
@@ -1928,7 +1939,7 @@ export function generateGCodeAndToolpath(params: {
   const ox = cornerOriginMode ? 0 : settings.originOffsetX;
   const oy = cornerOriginMode ? 0 : settings.originOffsetY;
 
-  // Emit raster image engraving / bumpmap runs FIRST so vector cuts do not loosen the workpiece early
+  // Emit raster image engraving / heightmap runs FIRST so vector cuts do not loosen the workpiece early
   if (
     imageLayer &&
     imageLayer.layer.enabled &&
@@ -1944,7 +1955,7 @@ export function generateGCodeAndToolpath(params: {
       emitLine(`(Image Layer: ${layer.fileName} - ${layer.ditherMode})`);
     }
 
-    // Group contiguous touching runs on the same scanline so grayscale bumpmaps stay smooth
+    // Group contiguous touching runs on the same scanline so grayscale heightmaps stay smooth
     // without retracting or toggling M05/M03 between adjacent shades.
     const groupedSpans: (typeof imageLayer.runs)[] = [];
     for (const run of imageLayer.runs) {
@@ -1970,41 +1981,505 @@ export function generateGCodeAndToolpath(params: {
       const pathPlungeFeed = Math.min(plungeFeed, rasterFeed);
       if (rasterPasses > passCount) passCount = rasterPasses;
 
-      for (let pIdx = 0; pIdx < rasterPasses; pIdx++) {
-        const passCeiling = Math.min(maxD, (pIdx + 1) * stepdown);
-        for (const span of groupedSpans) {
-          const first = span[0];
-          const y = first.yMm + imgOffY;
-          const startX = first.x1Mm + imgOffX;
-          const startDepth = Math.min(passCeiling, minD + first.intensity01 * (maxD - minD));
+      const hf = imageLayer.heightField;
+      if (hf && hf.heights01.length === hf.cols * hf.rows) {
+        const carveMode: 'full' | 'rough' | 'finish' = layer.carveMode ?? 'full';
+        const stockLeave =
+          carveMode === 'rough'
+            ? Math.max(0, Math.min(2, layer.stockToLeaveMm ?? 0.25))
+            : 0;
+        const surfaceDepth = buildSurfaceDepthField(hf, minD, maxD);
+        const safeDepth = computeSafeTipDepthField(
+          surfaceDepth,
+          hf.cols,
+          hf.rows,
+          hf.cellW,
+          hf.cellH,
+          tool,
+          maxD
+        );
 
-          if (curZ < safeZ - 0.001) {
-            emitMove('retract', curX, curY, safeZ, rapidXY, settings.spindleRpm, pIdx);
+        let cutDepthField = safeDepth;
+        let activeMask: Uint8Array | null = null;
+        let roughDiaUsed: number | undefined;
+        let restSkippedPct: number | undefined;
+        let restSpanCount = 0;
+        let roughStepoverMm: number | undefined;
+        let finishStepoverMm: number | undefined;
+        let fullStepoverMm: number | undefined;
+        let rowsToEmit: number[];
+
+        if (carveMode === 'rough') {
+          cutDepthField = new Float32Array(safeDepth.length);
+          for (let i = 0; i < safeDepth.length; i++) {
+            cutDepthField[i] = Math.max(0, safeDepth[i] - stockLeave);
           }
-          emitMove('rapid', startX, y, safeZ, rapidXY, settings.spindleRpm, pIdx);
-          emitMove('plunge', startX, y, -startDepth, pathPlungeFeed, settings.spindleRpm, pIdx);
+          const effDia = 2 * getEffectiveRadiusAtDepth(tool, maxD);
+          const defaultRoughStepPct =
+            tool.kind === 'endmill' ? 70 : tool.kind === 'ballnose' ? 45 : 30;
+          const roughStepPct = Math.max(
+            15,
+            Math.min(90, layer.roughStepoverPct ?? defaultRoughStepPct)
+          );
+          const targetStepMm = Math.max(
+            hf.cellH,
+            Math.min(effDia * 0.9, effDia * (roughStepPct / 100))
+          );
+          const rowStride = Math.max(1, Math.floor(targetStepMm / hf.cellH));
+          roughStepoverMm = Number((rowStride * hf.cellH).toFixed(2));
+          rowsToEmit = [];
+          for (let r = 0; r < hf.rows; r += rowStride) {
+            rowsToEmit.push(r);
+          }
+          if (rowsToEmit.length === 0 || rowsToEmit[rowsToEmit.length - 1] !== hf.rows - 1) {
+            rowsToEmit.push(hf.rows - 1);
+          }
+          if (settings.includeHeaderComments) {
+            emitLine(
+              `(Heightmap Carve: ROUGHING - ${tool.diameterMm.toFixed(2)}mm ${tool.kind}, stepover ${roughStepoverMm.toFixed(2)}mm [${roughStepPct}%], ${rowsToEmit.length}/${hf.rows} lines, every pixel height checked, leaving ${stockLeave.toFixed(2)}mm stock)`
+            );
+          }
+        } else if (carveMode === 'finish') {
+          const effDia = 2 * getEffectiveRadiusAtDepth(tool, maxD);
+          const defaultFinishStepPct =
+            tool.kind === 'ballnose' ? 20 : tool.kind === 'endmill' ? 30 : 15;
+          const finishStepPct = Math.max(
+            5,
+            Math.min(70, layer.finishStepoverPct ?? defaultFinishStepPct)
+          );
+          const targetStepMm = Math.max(
+            hf.cellH,
+            Math.min(effDia * 0.9, effDia * (finishStepPct / 100))
+          );
+          const rowStride = Math.max(1, Math.floor(targetStepMm / hf.cellH));
+          finishStepoverMm = Number((rowStride * hf.cellH).toFixed(2));
+          rowsToEmit = [];
+          for (let r = 0; r < hf.rows; r += rowStride) {
+            rowsToEmit.push(r);
+          }
+          if (rowsToEmit.length === 0 || rowsToEmit[rowsToEmit.length - 1] !== hf.rows - 1) {
+            rowsToEmit.push(hf.rows - 1);
+          }
 
-          for (const run of span) {
-            const targetDepth = Math.min(passCeiling, minD + run.intensity01 * (maxD - minD));
-            const xEnd = run.x2Mm + imgOffX;
-            const zTarget = -targetDepth;
-            if (Math.abs(zTarget - curZ) > 0.001) {
-              // Ramp smoothly to the new depth while advancing across the pixel run
-              const dz = Math.abs(zTarget - curZ);
-              const dx = Math.abs(xEnd - curX);
-              const rampFeed =
-                dz > 0.001 && dx > 0.001
-                  ? Math.min(rasterFeed, pathPlungeFeed * (Math.hypot(dx, dz) / dz))
-                  : rasterFeed;
-              emitMove('cut', xEnd, y, zTarget, rampFeed, settings.spindleRpm, pIdx);
-            } else {
-              emitMove('cut', xEnd, y, zTarget, rasterFeed, settings.spindleRpm, pIdx);
+          const roughDia = Math.max(0.5, layer.roughedWithBitMm ?? Math.max(tool.diameterMm * 2, 6));
+          const roughKind = layer.roughedWithBitKind ?? 'endmill';
+          const roughSpec = { kind: roughKind, diameterMm: roughDia };
+          roughDiaUsed = roughDia;
+          const roughSafeDepth = computeSafeTipDepthField(
+            surfaceDepth,
+            hf.cols,
+            hf.rows,
+            hf.cellW,
+            hf.cellH,
+            roughSpec,
+            maxD
+          );
+
+          // If roughing ran with perimeter enabled (default), the cutter swept its full
+          // safe envelope including straight outer borders. If perimeter was disabled,
+          // only count material cleared along the roughing scanlines.
+          const roughHadPerimeter = layer.roughPerimeter ?? true;
+          let roughVisitedDepth = roughSafeDepth;
+          if (!roughHadPerimeter) {
+            const roughEffDia = 2 * getEffectiveRadiusAtDepth(roughSpec, maxD);
+            const defaultRoughStepPct =
+              roughKind === 'endmill' ? 70 : roughKind === 'ballnose' ? 45 : 30;
+            const roughStepPct = Math.max(
+              15,
+              Math.min(90, layer.roughStepoverPct ?? defaultRoughStepPct)
+            );
+            const roughTargetStepMm = Math.max(
+              hf.cellH,
+              Math.min(roughEffDia * 0.9, roughEffDia * (roughStepPct / 100))
+            );
+            const roughRowStride = Math.max(1, Math.floor(roughTargetStepMm / hf.cellH));
+            roughVisitedDepth = new Float32Array(roughSafeDepth.length);
+            for (let r = 0; r < hf.rows; r += roughRowStride) {
+              const off = r * hf.cols;
+              roughVisitedDepth.set(roughSafeDepth.subarray(off, off + hf.cols), off);
+            }
+            const lastOff = (hf.rows - 1) * hf.cols;
+            roughVisitedDepth.set(roughSafeDepth.subarray(lastOff, lastOff + hf.cols), lastOff);
+          }
+
+          // Compare against the actual material swept by the roughing bit body
+          // rather than its centerline, so straight edges already cleared by the
+          // roughing perimeter are skipped and finishing targets corners, raised edges, and fine detail.
+          const sweptRoughDepth = computeSweptDepthField(
+            roughVisitedDepth,
+            hf.cols,
+            hf.rows,
+            hf.cellW,
+            hf.cellH,
+            roughSpec,
+            maxD,
+            safeDepth
+          );
+
+          const rawNeed = new Uint8Array(safeDepth.length);
+          let totalCarvedCells = 0;
+          let keptCarvedCells = 0;
+          for (let i = 0; i < safeDepth.length; i++) {
+            if (safeDepth[i] > 0.02) {
+              totalCarvedCells++;
+              if (safeDepth[i] - sweptRoughDepth[i] > 0.06) {
+                rawNeed[i] = 1;
+              }
+            }
+          }
+          // 1-cell horizontal overlap so finishing blends cleanly into the roughed floor
+          activeMask = new Uint8Array(safeDepth.length);
+          for (let r = 0; r < hf.rows; r++) {
+            const rowOff = r * hf.cols;
+            for (let c = 0; c < hf.cols; c++) {
+              const keep =
+                rawNeed[rowOff + c] ||
+                (c > 0 && rawNeed[rowOff + c - 1]) ||
+                (c + 1 < hf.cols && rawNeed[rowOff + c + 1]);
+              if (keep && safeDepth[rowOff + c] > 0.01) {
+                activeMask[rowOff + c] = 1;
+                keptCarvedCells++;
+              }
+            }
+          }
+          restSkippedPct =
+            totalCarvedCells > 0
+              ? Number((((totalCarvedCells - keptCarvedCells) / totalCarvedCells) * 100).toFixed(1))
+              : 0;
+          if (settings.includeHeaderComments) {
+            emitLine(
+              `(Heightmap Carve: FINISHING - Rest carving after ${roughDia.toFixed(2)}mm ${roughKind}, stepover ${finishStepoverMm.toFixed(2)}mm [${finishStepPct}%], ${rowsToEmit.length}/${hf.rows} lines, skipping ${restSkippedPct}% already cleared)`
+            );
+          }
+        } else {
+          const effDia = 2 * getEffectiveRadiusAtDepth(tool, maxD);
+          const defaultFullStepPct =
+            tool.kind === 'ballnose' ? 20 : tool.kind === 'endmill' ? 35 : 15;
+          const fullStepPct = Math.max(
+            5,
+            Math.min(90, layer.fullStepoverPct ?? defaultFullStepPct)
+          );
+          const targetStepMm = Math.max(
+            hf.cellH,
+            Math.min(effDia * 0.9, effDia * (fullStepPct / 100))
+          );
+          const rowStride = Math.max(1, Math.floor(targetStepMm / hf.cellH));
+          fullStepoverMm = Number((rowStride * hf.cellH).toFixed(2));
+          rowsToEmit = [];
+          for (let r = 0; r < hf.rows; r += rowStride) {
+            rowsToEmit.push(r);
+          }
+          if (rowsToEmit.length === 0 || rowsToEmit[rowsToEmit.length - 1] !== hf.rows - 1) {
+            rowsToEmit.push(hf.rows - 1);
+          }
+          if (settings.includeHeaderComments) {
+            emitLine(
+              `(Heightmap Carve: FULL - Gouge protected for ${tool.diameterMm.toFixed(2)}mm ${tool.kind}, stepover ${fullStepoverMm.toFixed(2)}mm [${fullStepPct}%], ${rowsToEmit.length}/${hf.rows} lines)`
+            );
+          }
+        }
+
+        const roughPerimeterEnabled = carveMode === 'rough' && (layer.roughPerimeter ?? true);
+        const finishPerimeterEnabled = carveMode === 'finish' && (layer.finishPerimeter ?? true);
+        const fullPerimeterEnabled = carveMode === 'full' && (layer.fullPerimeter ?? true);
+        const usePerimeterAndLink = roughPerimeterEnabled || finishPerimeterEnabled || fullPerimeterEnabled;
+        let roughPerimeterLoops = 0;
+        let finishPerimeterLoops = 0;
+        let fullPerimeterLoops = 0;
+
+        let loopDepthField = cutDepthField;
+        if (carveMode === 'finish' && activeMask) {
+          loopDepthField = new Float32Array(cutDepthField.length);
+          for (let i = 0; i < cutDepthField.length; i++) {
+            if (activeMask[i] === 1) loopDepthField[i] = cutDepthField[i];
+          }
+        }
+
+        // Build contiguous serpentine spans from the gouge-protected heightfield
+        interface ReliefSpan {
+          row: number;
+          startCol: number;
+          endCol: number;
+          y: number;
+          points: { xStart: number; xEnd: number; depth: number }[];
+          maxDepth: number;
+        }
+        const reliefSpans: ReliefSpan[] = [];
+        for (let rIdx = 0; rIdx < rowsToEmit.length; rIdx++) {
+          const row = rowsToEmit[rIdx];
+          const yMm = (hf.rows - 1 - row + 0.5) * hf.cellH - hf.halfH + imgOffY;
+          const leftToRight = rIdx % 2 === 0;
+          const step = leftToRight ? 1 : -1;
+          let c = leftToRight ? 0 : hf.cols - 1;
+          const inBounds = (idx: number) => idx >= 0 && idx < hf.cols;
+          const rowOff = row * hf.cols;
+
+          while (inBounds(c)) {
+            const cellIdx = rowOff + c;
+            const dVal = cutDepthField[cellIdx];
+            const isActive = dVal > 0.005 && (!activeMask || activeMask[cellIdx] === 1);
+            if (!isActive) {
+              c += step;
+              continue;
+            }
+            const spanStartCol = c;
+            let spanEndCol = c;
+            const spanPoints: { xStart: number; xEnd: number; depth: number }[] = [];
+            let spanMaxD = 0;
+            while (inBounds(c)) {
+              const curIdx = rowOff + c;
+              const curD = cutDepthField[curIdx];
+              const curActive = curD > 0.005 && (!activeMask || activeMask[curIdx] === 1);
+              if (!curActive) break;
+              const qDepth = Math.round(curD * 100) / 100;
+              const runStart = c;
+              while (inBounds(c)) {
+                const nextIdx = rowOff + c;
+                const nextD = cutDepthField[nextIdx];
+                const nextActive = nextD > 0.005 && (!activeMask || activeMask[nextIdx] === 1);
+                if (!nextActive || Math.round(nextD * 100) / 100 !== qDepth) break;
+                c += step;
+              }
+              const runEnd = c - step;
+              spanEndCol = runEnd;
+              const x1 = Math.min(runStart, runEnd) * hf.cellW - hf.halfW + imgOffX;
+              const x2 = (Math.max(runStart, runEnd) + 1) * hf.cellW - hf.halfW + imgOffX;
+              spanPoints.push({
+                xStart: leftToRight ? x1 : x2,
+                xEnd: leftToRight ? x2 : x1,
+                depth: qDepth,
+              });
+              if (qDepth > spanMaxD) spanMaxD = qDepth;
+            }
+            if (spanPoints.length > 0) {
+              reliefSpans.push({
+                row,
+                startCol: spanStartCol,
+                endCol: spanEndCol,
+                y: yMm,
+                points: spanPoints,
+                maxDepth: spanMaxD,
+              });
             }
           }
         }
-      }
-      if (curZ < safeZ - 0.001) {
-        emitMove('retract', curX, curY, safeZ, rapidXY, settings.spindleRpm, Math.max(0, rasterPasses - 1));
+        restSpanCount = reliefSpans.length;
+
+        let effectiveMaxCut = reliefSpans.reduce((m, s) => Math.max(m, s.maxDepth), 0);
+        if (finishPerimeterEnabled || fullPerimeterEnabled) {
+          for (let i = 0; i < loopDepthField.length; i++) {
+            if (loopDepthField[i] > effectiveMaxCut) effectiveMaxCut = loopDepthField[i];
+          }
+        }
+        const effPasses = effectiveMaxCut > 0.005 ? Math.max(1, Math.ceil(effectiveMaxCut / stepdown)) : 0;
+        if (effPasses > passCount) passCount = effPasses;
+
+        if (carveMode === 'finish' && restSpanCount === 0 && effectiveMaxCut <= 0.005 && settings.includeHeaderComments) {
+          emitLine(
+            `(NOTE: Active ${tool.diameterMm.toFixed(2)}mm ${tool.kind} reaches no deeper detail than the ${(roughDiaUsed ?? 6).toFixed(2)}mm roughing bit)`
+          );
+        }
+
+        const emitRampOrCut = (x: number, y: number, zTarget: number, pIdx: number) => {
+          if (Math.abs(zTarget - curZ) > 0.001) {
+            const dz = Math.abs(zTarget - curZ);
+            const dxy = Math.hypot(x - curX, y - curY);
+            const rampFeed =
+              dz > 0.001 && dxy > 0.001
+                ? Math.min(rasterFeed, pathPlungeFeed * (Math.hypot(dxy, dz) / dz))
+                : rasterFeed;
+            emitMove('cut', x, y, zTarget, rampFeed, settings.spindleRpm, pIdx);
+          } else {
+            emitMove('cut', x, y, zTarget, rasterFeed, settings.spindleRpm, pIdx);
+          }
+        };
+
+        const activeStepoverMm =
+          carveMode === 'rough'
+            ? roughStepoverMm
+            : carveMode === 'finish'
+            ? finishStepoverMm
+            : fullStepoverMm;
+
+        for (let pIdx = 0; pIdx < effPasses; pIdx++) {
+          const prevCeiling = pIdx * stepdown;
+          const passCeiling = Math.min(maxD, (pIdx + 1) * stepdown);
+          let lastCarvedCell: { col: number; row: number } | null = null;
+
+          if (usePerimeterAndLink) {
+            const loops = extractSafePerimeterLoops({
+              cutDepthField: loopDepthField,
+              cols: hf.cols,
+              rows: hf.rows,
+              cellW: hf.cellW,
+              cellH: hf.cellH,
+              halfW: hf.halfW,
+              halfH: hf.halfH,
+              imgOffX,
+              imgOffY,
+              minDepthThreshold: prevCeiling + 0.005,
+            });
+            if (roughPerimeterEnabled && loops.length > roughPerimeterLoops) {
+              roughPerimeterLoops = loops.length;
+            }
+            if (finishPerimeterEnabled && loops.length > finishPerimeterLoops) {
+              finishPerimeterLoops = loops.length;
+            }
+            if (fullPerimeterEnabled && loops.length > fullPerimeterLoops) {
+              fullPerimeterLoops = loops.length;
+            }
+            if (loops.length > 0 && settings.includeHeaderComments && pIdx === 0) {
+              const modeLabel =
+                carveMode === 'finish' ? 'Finishing' : carveMode === 'rough' ? 'Roughing' : 'Full carve';
+              emitLine(
+                `(${modeLabel} perimeter: ${loops.length} closed gouge-safe loop${loops.length === 1 ? '' : 's'} before inner passes)`
+              );
+            }
+            for (const loop of loops) {
+              const first = loop[0];
+              const startD = Math.min(passCeiling, first.depth);
+              if (curZ < safeZ - 0.001) {
+                emitMove('retract', curX, curY, safeZ, rapidXY, settings.spindleRpm, pIdx);
+              }
+              emitMove('rapid', first.x, first.y, safeZ, rapidXY, settings.spindleRpm, pIdx);
+              emitMove('plunge', first.x, first.y, -startD, pathPlungeFeed, settings.spindleRpm, pIdx);
+              for (let k = 1; k < loop.length; k++) {
+                const pt = loop[k];
+                emitRampOrCut(pt.x, pt.y, -Math.min(passCeiling, pt.depth), pIdx);
+              }
+              emitRampOrCut(first.x, first.y, -startD, pIdx);
+              lastCarvedCell = { col: first.col, row: first.row };
+            }
+          }
+
+          for (const span of reliefSpans) {
+            if (span.maxDepth <= prevCeiling + 0.001) continue;
+            const firstPt = span.points[0];
+            const startDepth = Math.min(passCeiling, firstPt.depth);
+
+            let linkedSmoothly = false;
+            if (usePerimeterAndLink && lastCarvedCell && curZ < -0.001) {
+              const linkDist = Math.hypot(firstPt.xStart - curX, span.y - curY);
+              const maxLinkDist = Math.max((activeStepoverMm ?? tool.diameterMm) * 2.5, tool.diameterMm * 2.5);
+              if (linkDist <= maxLinkDist) {
+                const linkPts = traceSafeLinkCells({
+                  fromCol: lastCarvedCell.col,
+                  fromRow: lastCarvedCell.row,
+                  toCol: span.startCol,
+                  toRow: span.row,
+                  cutDepthField: loopDepthField,
+                  cols: hf.cols,
+                  rows: hf.rows,
+                  cellW: hf.cellW,
+                  cellH: hf.cellH,
+                  halfW: hf.halfW,
+                  halfH: hf.halfH,
+                  imgOffX,
+                  imgOffY,
+                  minDepthThreshold: prevCeiling + 0.005,
+                });
+                if (linkPts !== null) {
+                  for (const lp of linkPts) {
+                    emitRampOrCut(lp.x, lp.y, -Math.min(passCeiling, lp.depth), pIdx);
+                  }
+                  emitRampOrCut(firstPt.xStart, span.y, -startDepth, pIdx);
+                  linkedSmoothly = true;
+                }
+              }
+            }
+
+            if (!linkedSmoothly) {
+              if (curZ < safeZ - 0.001) {
+                emitMove('retract', curX, curY, safeZ, rapidXY, settings.spindleRpm, pIdx);
+              }
+              emitMove('rapid', firstPt.xStart, span.y, safeZ, rapidXY, settings.spindleRpm, pIdx);
+              emitMove('plunge', firstPt.xStart, span.y, -startDepth, pathPlungeFeed, settings.spindleRpm, pIdx);
+            }
+
+            for (const pt of span.points) {
+              emitRampOrCut(pt.xEnd, span.y, -Math.min(passCeiling, pt.depth), pIdx);
+            }
+            lastCarvedCell = { col: span.endCol, row: span.row };
+          }
+        }
+        if (curZ < safeZ - 0.001) {
+          emitMove('retract', curX, curY, safeZ, rapidXY, settings.spindleRpm, Math.max(0, effPasses - 1));
+        }
+
+        reliefAnalysis = {
+          ...analyzeReliefToolFit({
+            heightField: hf,
+            surfaceDepth,
+            safeDepth,
+            maxD,
+            activeTool: tool,
+            carveMode,
+            roughedWithBitMm: roughDiaUsed,
+            stockToLeaveMm: carveMode === 'rough' ? stockLeave : undefined,
+          }),
+          ...(carveMode === 'finish'
+            ? {
+                restSkippedPct,
+                restSpanCount,
+                finishStepoverMm,
+                finishRowCount: rowsToEmit.length,
+                totalRowCount: hf.rows,
+                finishPerimeterLoops,
+              }
+            : {}),
+          ...(carveMode === 'rough'
+            ? {
+                roughStepoverMm,
+                roughRowCount: rowsToEmit.length,
+                totalRowCount: hf.rows,
+                roughPerimeterLoops,
+              }
+            : {}),
+          ...(carveMode === 'full'
+            ? {
+                fullStepoverMm,
+                fullRowCount: rowsToEmit.length,
+                totalRowCount: hf.rows,
+                fullPerimeterLoops,
+              }
+            : {}),
+        };
+      } else {
+        for (let pIdx = 0; pIdx < rasterPasses; pIdx++) {
+          const passCeiling = Math.min(maxD, (pIdx + 1) * stepdown);
+          for (const span of groupedSpans) {
+            const first = span[0];
+            const y = first.yMm + imgOffY;
+            const startX = first.x1Mm + imgOffX;
+            const startDepth = Math.min(passCeiling, minD + first.intensity01 * (maxD - minD));
+
+            if (curZ < safeZ - 0.001) {
+              emitMove('retract', curX, curY, safeZ, rapidXY, settings.spindleRpm, pIdx);
+            }
+            emitMove('rapid', startX, y, safeZ, rapidXY, settings.spindleRpm, pIdx);
+            emitMove('plunge', startX, y, -startDepth, pathPlungeFeed, settings.spindleRpm, pIdx);
+
+            for (const run of span) {
+              const targetDepth = Math.min(passCeiling, minD + run.intensity01 * (maxD - minD));
+              const xEnd = run.x2Mm + imgOffX;
+              const zTarget = -targetDepth;
+              if (Math.abs(zTarget - curZ) > 0.001) {
+                const dz = Math.abs(zTarget - curZ);
+                const dx = Math.abs(xEnd - curX);
+                const rampFeed =
+                  dz > 0.001 && dx > 0.001
+                    ? Math.min(rasterFeed, pathPlungeFeed * (Math.hypot(dx, dz) / dz))
+                    : rasterFeed;
+                emitMove('cut', xEnd, y, zTarget, rampFeed, settings.spindleRpm, pIdx);
+              } else {
+                emitMove('cut', xEnd, y, zTarget, rasterFeed, settings.spindleRpm, pIdx);
+              }
+            }
+          }
+        }
+        if (curZ < safeZ - 0.001) {
+          emitMove('retract', curX, curY, safeZ, rapidXY, settings.spindleRpm, Math.max(0, rasterPasses - 1));
+        }
       }
     } else if (settings.operation === 'draw') {
       if (rasterFeed !== lastDrawFeed) {
@@ -3412,5 +3887,6 @@ export function generateGCodeAndToolpath(params: {
     passCount,
     clampedMoveCount,
     bounds,
+    reliefAnalysis,
   };
 }

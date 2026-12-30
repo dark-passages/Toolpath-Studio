@@ -1,4 +1,4 @@
-import type { OperationMode } from '../types/cnc';
+import type { OperationMode, ToolKind } from '../types/cnc';
 
 export type DitherMode =
   | 'grayscale'
@@ -20,7 +20,7 @@ export interface DitherOption {
 export const ALL_DITHER_OPTIONS: Record<DitherMode, DitherOption> = {
   grayscale: {
     id: 'grayscale',
-    label: 'Grayscale (Bumpmap)',
+    label: 'Grayscale (Heightmap)',
     description: 'Continuous shades mapped to Z depth (CNC), pen pressure, or laser power.',
     isGrayscale: true,
   },
@@ -72,7 +72,7 @@ export function getDitherOptionsForOp(_op: OperationMode): DitherOption[] {
     ALL_DITHER_OPTIONS.threshold,
   ].sort((a, b) => a.label.localeCompare(b.label, undefined, { numeric: true, sensitivity: 'base' }));
 
-  // Keep Grayscale (Bumpmap) prominently first alongside alphabetically sorted dithers
+  // Keep Grayscale (Heightmap) prominently first alongside alphabetically sorted dithers
   return [ALL_DITHER_OPTIONS.grayscale, ...dithers];
 }
 
@@ -83,6 +83,8 @@ export interface ImageLayerState {
   naturalHeight: number;
   baseWidthMm: number;
   scalePct: number;
+  scaleYPct?: number;
+  lockAspectRatio?: boolean;
   offsetXMm: number;
   offsetYMm: number;
   ditherMode: DitherMode;
@@ -96,11 +98,33 @@ export interface ImageLayerState {
   // Pen pressure range (0..255 PWM)
   minPressureS?: number; // 0..255 (default 0)
   maxPressureS?: number; // 0..255 (default 255)
-  // CNC bumpmap depth range (mm below surface)
+  // CNC heightmap depth range (mm below surface)
   minDepthMm?: number; // 0..stockThickness (default 0)
   maxDepthMm?: number; // 0.1..stockThickness (default 3)
+  // CNC 3D heightmap gouge protection & roughing/finishing workflow
+  carveMode?: 'full' | 'rough' | 'finish'; // default 'full'
+  roughedWithBitMm?: number; // remembered diameter of the roughing bit for rest carving
+  roughedWithBitKind?: ToolKind; // remembered shape of the roughing bit
+  stockToLeaveMm?: number; // allowance left above final surface during roughing (default 0.25)
+  roughStepoverPct?: number; // Y stepover % of bit diameter during roughing (default 70 endmill, 45 ballnose)
+  roughPerimeter?: boolean; // trace safe perimeter loop(s) first during roughing (default true)
+  finishStepoverPct?: number; // Y stepover % of bit diameter during finishing (default 20 ballnose, 30 endmill, 15 vbit)
+  finishPerimeter?: boolean; // trace safe perimeter loop(s) first per rest region during finishing (default true)
+  fullStepoverPct?: number; // Y stepover % of bit diameter during full carving (default 20 ballnose, 35 endmill, 15 vbit)
+  fullPerimeter?: boolean; // trace safe perimeter loop(s) first during full carving (default true)
   engraveFeedMmMin: number; // 60..maxFeedXY
   enabled: boolean;
+}
+
+export interface HeightFieldData {
+  cols: number;
+  rows: number;
+  cellW: number;
+  cellH: number;
+  halfW: number;
+  halfH: number;
+  /** Normalized depth 0..1 per pixel (row 0 = top, col 0 = left); 0 = uncut stock top. */
+  heights01: Float32Array;
 }
 
 export interface RasterRun {
@@ -116,6 +140,7 @@ export interface ProcessedImageLayer {
   widthMm: number;
   heightMm: number;
   runs: RasterRun[];
+  heightField: HeightFieldData;
 }
 
 const BAYER_4X4 = [
@@ -133,9 +158,12 @@ export function processImageToLayer(
   img: HTMLImageElement,
   layer: ImageLayerState
 ): ProcessedImageLayer {
-  const widthMm = Math.max(5, layer.baseWidthMm * (layer.scalePct / 100));
+  const lockAspect = layer.lockAspectRatio ?? true;
+  const scaleX = layer.scalePct / 100;
+  const scaleY = (lockAspect ? layer.scalePct : (layer.scaleYPct ?? layer.scalePct)) / 100;
+  const widthMm = Math.max(5, layer.baseWidthMm * scaleX);
   const aspect = layer.naturalHeight > 0 ? layer.naturalHeight / layer.naturalWidth : 1;
-  const heightMm = widthMm * aspect;
+  const heightMm = Math.max(5, layer.baseWidthMm * aspect * scaleY);
 
   // Keep raster grid sharp while ensuring fast live preview and manageable G-code
   const spacing = Math.max(0.25, Math.min(4, layer.lineSpacingMm));
@@ -308,11 +336,33 @@ export function processImageToLayer(
     }
   }
 
+  const heights01 = new Float32Array(cols * rows);
+  for (let i = 0; i < out.length; i++) {
+    const darkVal = 255 - out[i];
+    if (darkVal < darkCutoff) {
+      heights01[i] = 0;
+    } else if (mode === 'grayscale') {
+      const ql = Math.max(1, Math.min(grayLevels, Math.round((darkVal / 255) * grayLevels)));
+      heights01[i] = ql / grayLevels;
+    } else {
+      heights01[i] = 1;
+    }
+  }
+
   return {
     layer,
     previewCanvas: off,
     widthMm,
     heightMm,
     runs,
+    heightField: {
+      cols,
+      rows,
+      cellW,
+      cellH,
+      halfW,
+      halfH,
+      heights01,
+    },
   };
 }

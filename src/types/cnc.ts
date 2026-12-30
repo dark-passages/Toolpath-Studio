@@ -1,6 +1,6 @@
 export type OperationMode = 'route' | 'laser' | 'draw';
 export type UiMode = 'beginner' | 'advanced';
-export type AppTab = 'workspace' | 'table' | 'materials' | 'diagnostics' | 'updates';
+export type AppTab = 'workspace' | 'table' | 'materials' | 'diagnostics' | 'updates' | 'changelog';
 export type CutSide = 'outside' | 'inside' | 'on' | 'pocket' | 'center';
 export type ViewProjection = '2d' | 'iso';
 export type LaserTask = 'cut' | 'engrave';
@@ -304,6 +304,8 @@ export interface ImportedDrawing {
   id: string;
   doc: ParsedSvgDocument;
   scalePct: number;
+  scaleYPct?: number;
+  lockAspectRatio?: boolean;
   offsetXMm: number;
   offsetYMm: number;
   visible: boolean;
@@ -403,6 +405,33 @@ export interface GCodeSegment {
   wasClamped: boolean;
 }
 
+export interface ImageReliefAnalysis {
+  activeToolDiameterMm: number;
+  activeToolKind: ToolKind;
+  carveMode: 'full' | 'rough' | 'finish';
+  roughedWithBitMm?: number;
+  stockToLeaveMm?: number;
+  blockedAreaPct: number;
+  maxBlockedMm: number;
+  avgBlockedMm: number;
+  reachableDetailPct: number;
+  needsSmallerBit: boolean;
+  suggestedBitDiameterMm?: number;
+  suggestedBitKind?: 'ballnose' | 'vbit';
+  restSkippedPct?: number;
+  restSpanCount?: number;
+  roughStepoverMm?: number;
+  roughRowCount?: number;
+  totalRowCount?: number;
+  roughPerimeterLoops?: number;
+  finishStepoverMm?: number;
+  finishRowCount?: number;
+  finishPerimeterLoops?: number;
+  fullStepoverMm?: number;
+  fullRowCount?: number;
+  fullPerimeterLoops?: number;
+}
+
 export interface GeneratedGCodeResult {
   gcode: string;
   lines: string[];
@@ -415,6 +444,7 @@ export interface GeneratedGCodeResult {
   passCount: number;
   clampedMoveCount: number;
   bounds: BoundingBox | null;
+  reliefAnalysis?: ImageReliefAnalysis;
 }
 
 export interface TableProfile {

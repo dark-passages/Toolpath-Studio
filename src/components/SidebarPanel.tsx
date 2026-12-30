@@ -19,6 +19,7 @@ import {
   Info,
   Layers,
   LayoutGrid,
+  Lock,
   Pencil,
   PenTool,
   RotateCcw,
@@ -26,6 +27,7 @@ import {
   SlidersHorizontal,
   Trash2,
   Ungroup,
+  Unlock,
   Upload,
   Wrench,
 } from 'lucide-react';
@@ -71,7 +73,15 @@ interface SidebarPanelProps {
   locateTrigger?: number;
   highlightedPathId?: string | null;
   drawings: ImportedDrawing[];
-  onUpdateDrawing: (id: string, patch: Partial<Pick<ImportedDrawing, 'scalePct' | 'offsetXMm' | 'offsetYMm' | 'visible'>>) => void;
+  onUpdateDrawing: (
+    id: string,
+    patch: Partial<
+      Pick<
+        ImportedDrawing,
+        'scalePct' | 'scaleYPct' | 'lockAspectRatio' | 'offsetXMm' | 'offsetYMm' | 'visible'
+      >
+    >
+  ) => void;
   onRemoveDrawing: (id: string) => void;
   onCenterDrawing: (id: string) => void;
   samples: SampleSvgProject[];
@@ -674,8 +684,11 @@ export function SidebarPanel({
                     .map((d) => {
                     const baseW = d.doc.bounds?.width || d.doc.widthMm || 1;
                     const baseH = d.doc.bounds?.height || d.doc.heightMm || 1;
-                    const curW = baseW * (d.scalePct / 100);
-                    const curH = baseH * (d.scalePct / 100);
+                    const lockAspect = d.lockAspectRatio ?? true;
+                    const curScaleX = d.scalePct;
+                    const curScaleY = lockAspect ? d.scalePct : (d.scaleYPct ?? d.scalePct);
+                    const curW = baseW * (curScaleX / 100);
+                    const curH = baseH * (curScaleY / 100);
 
                     const machineOrigin = getMachineOrigin(machine);
                     const cornerMode = isCornerOrigin(machineOrigin);
@@ -685,17 +698,18 @@ export function SidebarPanel({
                     const unscaledMinY = d.doc.bounds?.minY ?? -baseH / 2;
                     const unscaledMaxY = d.doc.bounds?.maxY ?? baseH / 2;
 
-                    const getScaledElemBounds = (scalePctVal: number) => {
-                      const s = Math.max(0.01, scalePctVal / 100);
+                    const getScaledElemBounds = (sxPct: number, syPct: number) => {
+                      const sx = Math.max(0.01, sxPct / 100);
+                      const sy = Math.max(0.01, syPct / 100);
                       return {
-                        minX: unscaledMinX * s,
-                        maxX: unscaledMaxX * s,
-                        minY: unscaledMinY * s,
-                        maxY: unscaledMaxY * s,
+                        minX: unscaledMinX * sx,
+                        maxX: unscaledMaxX * sx,
+                        minY: unscaledMinY * sy,
+                        maxY: unscaledMaxY * sy,
                       };
                     };
 
-                    const curElemBounds = getScaledElemBounds(d.scalePct);
+                    const curElemBounds = getScaledElemBounds(curScaleX, curScaleY);
                     const displayOffset = elementInternalToDisplayOffset(
                       machineOrigin,
                       settings.stockWidthMm,
@@ -712,9 +726,10 @@ export function SidebarPanel({
                       settings.originOffsetX,
                       settings.originOffsetY
                     );
-                    const handleScaleChange = (rawScalePct: number) => {
-                      const nextScale = Math.max(5, Math.min(1000, rawScalePct));
-                      const nextElemBounds = getScaledElemBounds(nextScale);
+                    const commitDrawingScale = (rawScaleX: number, rawScaleY: number, nextLock = lockAspect) => {
+                      const nextScaleX = Math.max(5, Math.min(1000, rawScaleX));
+                      const nextScaleY = nextLock ? nextScaleX : Math.max(5, Math.min(1000, rawScaleY));
+                      const nextElemBounds = getScaledElemBounds(nextScaleX, nextScaleY);
                       const nextDispBounds = getElementDisplayOffsetBounds(
                         machineOrigin,
                         settings.stockWidthMm,
@@ -742,7 +757,9 @@ export function SidebarPanel({
                         clampedDispY
                       );
                       onUpdateDrawing(d.id, {
-                        scalePct: nextScale,
+                        scalePct: nextScaleX,
+                        scaleYPct: nextScaleY,
+                        lockAspectRatio: nextLock,
                         offsetXMm: nextInt.x,
                         offsetYMm: nextInt.y,
                       });
@@ -785,24 +802,50 @@ export function SidebarPanel({
                           </div>
                         </div>
 
-                        <div className="grid grid-cols-3 gap-1.5">
+                        <div className="grid grid-cols-[1fr_auto_1fr_1fr] gap-1 items-end">
                           <div>
                             <label className="block text-[10px] text-slate-400 mb-0.5">{t.width}</label>
                             <NumericInput
                               min={5}
                               decimals={1}
                               value={curW}
-                              onCommit={(nextW) => handleScaleChange((nextW / baseW) * 100)}
+                              onCommit={(nextW) => {
+                                const nextSX = (nextW / baseW) * 100;
+                                commitDrawingScale(nextSX, lockAspect ? nextSX : curScaleY);
+                              }}
                               className="w-full bg-[#0f1115] border border-[#323846] focus:border-amber-500 focus:outline-none rounded px-1.5 py-1 text-[11px] font-mono tabular-nums"
                             />
                           </div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              commitDrawingScale(curScaleX, curScaleX, !lockAspect)
+                            }
+                            title={
+                              lockAspect
+                                ? 'Aspect ratio locked — click to unlock'
+                                : 'Aspect ratio unlocked — click to lock and restore aspect ratio'
+                            }
+                            aria-label={lockAspect ? 'Unlock aspect ratio' : 'Lock aspect ratio'}
+                            aria-pressed={lockAspect}
+                            className={`h-[26px] w-[24px] flex items-center justify-center rounded border transition-colors ${
+                              lockAspect
+                                ? 'border-amber-500/50 bg-amber-500/10 text-amber-400 hover:bg-amber-500/20'
+                                : 'border-[#323846] bg-[#0f1115] text-slate-500 hover:text-slate-200 hover:bg-[#1f2430]'
+                            }`}
+                          >
+                            {lockAspect ? <Lock className="w-3 h-3" /> : <Unlock className="w-3 h-3" />}
+                          </button>
                           <div>
                             <label className="block text-[10px] text-slate-400 mb-0.5">{t.height}</label>
                             <NumericInput
                               min={5}
                               decimals={1}
                               value={curH}
-                              onCommit={(nextH) => handleScaleChange((nextH / baseH) * 100)}
+                              onCommit={(nextH) => {
+                                const nextSY = (nextH / baseH) * 100;
+                                commitDrawingScale(lockAspect ? nextSY : curScaleX, nextSY);
+                              }}
                               className="w-full bg-[#0f1115] border border-[#323846] focus:border-amber-500 focus:outline-none rounded px-1.5 py-1 text-[11px] font-mono tabular-nums"
                             />
                           </div>
@@ -813,7 +856,10 @@ export function SidebarPanel({
                               max={1000}
                               decimals={1}
                               value={d.scalePct}
-                              onCommit={(val) => handleScaleChange(val)}
+                              onCommit={(val) => {
+                                const ratio = curScaleX > 0 ? curScaleY / curScaleX : 1;
+                                commitDrawingScale(val, lockAspect ? val : val * ratio);
+                              }}
                               className="w-full bg-[#0f1115] border border-[#323846] focus:border-amber-500 focus:outline-none rounded px-1.5 py-1 text-[11px] font-mono tabular-nums"
                             />
                           </div>
@@ -908,17 +954,21 @@ export function SidebarPanel({
                     ? imageLayer.naturalHeight / imageLayer.naturalWidth
                     : 1;
                 const baseH = Math.max(1, baseW * aspect);
-                const curW = imageSizeMm?.widthMm ?? baseW * (imageLayer.scalePct / 100);
-                const curH = imageSizeMm?.heightMm ?? baseH * (imageLayer.scalePct / 100);
+                const lockAspect = imageLayer.lockAspectRatio ?? true;
+                const curScaleX = imageLayer.scalePct;
+                const curScaleY = lockAspect ? imageLayer.scalePct : (imageLayer.scaleYPct ?? imageLayer.scalePct);
+                const curW = imageSizeMm?.widthMm ?? baseW * (curScaleX / 100);
+                const curH = imageSizeMm?.heightMm ?? baseH * (curScaleY / 100);
 
                 const machineOrigin = getMachineOrigin(machine);
                 const cornerMode = isCornerOrigin(machineOrigin);
                 const originLbl = getOriginLabel(machineOrigin);
 
-                const getImgElemBounds = (scalePctVal: number) => {
-                  const s = Math.max(0.01, scalePctVal / 100);
-                  const wScaled = Math.max(5, baseW * s);
-                  const hScaled = wScaled * aspect;
+                const getImgElemBounds = (sxPct: number, syPct: number) => {
+                  const sx = Math.max(0.01, sxPct / 100);
+                  const sy = Math.max(0.01, syPct / 100);
+                  const wScaled = Math.max(5, baseW * sx);
+                  const hScaled = Math.max(5, baseH * sy);
                   return {
                     minX: -wScaled / 2,
                     maxX: wScaled / 2,
@@ -927,7 +977,7 @@ export function SidebarPanel({
                   };
                 };
 
-                const curImgBounds = getImgElemBounds(imageLayer.scalePct);
+                const curImgBounds = getImgElemBounds(curScaleX, curScaleY);
                 const imgDisplayOffset = elementInternalToDisplayOffset(
                   machineOrigin,
                   settings.stockWidthMm,
@@ -944,9 +994,10 @@ export function SidebarPanel({
                   settings.originOffsetX,
                   settings.originOffsetY
                 );
-                const handleImgScaleChange = (rawScalePct: number) => {
-                  const nextScale = Math.max(5, Math.min(1000, rawScalePct));
-                  const nextImgBounds = getImgElemBounds(nextScale);
+                const commitImgScale = (rawScaleX: number, rawScaleY: number, nextLock = lockAspect) => {
+                  const nextScaleX = Math.max(5, Math.min(1000, rawScaleX));
+                  const nextScaleY = nextLock ? nextScaleX : Math.max(5, Math.min(1000, rawScaleY));
+                  const nextImgBounds = getImgElemBounds(nextScaleX, nextScaleY);
                   const nextDispBounds = getElementDisplayOffsetBounds(
                     machineOrigin,
                     settings.stockWidthMm,
@@ -972,7 +1023,9 @@ export function SidebarPanel({
                     Math.max(nextDispBounds.minY, Math.min(nextDispBounds.maxY, curDisp.y))
                   );
                   onUpdateImageLayer({
-                    scalePct: nextScale,
+                    scalePct: nextScaleX,
+                    scaleYPct: nextScaleY,
+                    lockAspectRatio: nextLock,
                     offsetXMm: nextInt.x,
                     offsetYMm: nextInt.y,
                   });
@@ -1012,24 +1065,50 @@ export function SidebarPanel({
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-3 gap-1.5">
+                    <div className="grid grid-cols-[1fr_auto_1fr_1fr] gap-1 items-end">
                       <div>
                         <label className="block text-[10px] text-slate-400 mb-0.5">{t.width}</label>
                         <NumericInput
                           min={5}
                           decimals={1}
                           value={curW}
-                          onCommit={(nextW) => handleImgScaleChange((nextW / baseW) * 100)}
+                          onCommit={(nextW) => {
+                            const nextSX = (nextW / baseW) * 100;
+                            commitImgScale(nextSX, lockAspect ? nextSX : curScaleY);
+                          }}
                           className="w-full bg-[#0f1115] border border-[#323846] focus:border-amber-500 focus:outline-none rounded px-1.5 py-1 text-[11px] font-mono tabular-nums"
                         />
                       </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          commitImgScale(curScaleX, curScaleX, !lockAspect)
+                        }
+                        title={
+                          lockAspect
+                            ? 'Aspect ratio locked — click to unlock'
+                            : 'Aspect ratio unlocked — click to lock and restore aspect ratio'
+                        }
+                        aria-label={lockAspect ? 'Unlock aspect ratio' : 'Lock aspect ratio'}
+                        aria-pressed={lockAspect}
+                        className={`h-[26px] w-[24px] flex items-center justify-center rounded border transition-colors ${
+                          lockAspect
+                            ? 'border-amber-500/50 bg-amber-500/10 text-amber-400 hover:bg-amber-500/20'
+                            : 'border-[#323846] bg-[#0f1115] text-slate-500 hover:text-slate-200 hover:bg-[#1f2430]'
+                        }`}
+                      >
+                        {lockAspect ? <Lock className="w-3 h-3" /> : <Unlock className="w-3 h-3" />}
+                      </button>
                       <div>
                         <label className="block text-[10px] text-slate-400 mb-0.5">{t.height}</label>
                         <NumericInput
                           min={5}
                           decimals={1}
                           value={curH}
-                          onCommit={(nextH) => handleImgScaleChange((nextH / baseH) * 100)}
+                          onCommit={(nextH) => {
+                            const nextSY = (nextH / baseH) * 100;
+                            commitImgScale(lockAspect ? nextSY : curScaleX, nextSY);
+                          }}
                           className="w-full bg-[#0f1115] border border-[#323846] focus:border-amber-500 focus:outline-none rounded px-1.5 py-1 text-[11px] font-mono tabular-nums"
                         />
                       </div>
@@ -1040,7 +1119,10 @@ export function SidebarPanel({
                           max={1000}
                           decimals={1}
                           value={imageLayer.scalePct}
-                          onCommit={(val) => handleImgScaleChange(val)}
+                          onCommit={(val) => {
+                            const ratio = curScaleX > 0 ? curScaleY / curScaleX : 1;
+                            commitImgScale(val, lockAspect ? val : val * ratio);
+                          }}
                           className="w-full bg-[#0f1115] border border-[#323846] focus:border-amber-500 focus:outline-none rounded px-1.5 py-1 text-[11px] font-mono tabular-nums"
                         />
                       </div>
@@ -1681,8 +1763,12 @@ export function SidebarPanel({
                       imageLayer.naturalWidth > 0
                         ? imageLayer.naturalHeight / imageLayer.naturalWidth
                         : 1;
+                    const effScaleY =
+                      (imageLayer.lockAspectRatio ?? true)
+                        ? imageLayer.scalePct
+                        : (imageLayer.scaleYPct ?? imageLayer.scalePct);
                     const curW = imageSizeMm?.widthMm ?? baseW * (imageLayer.scalePct / 100);
-                    const curH = imageSizeMm?.heightMm ?? baseW * aspect * (imageLayer.scalePct / 100);
+                    const curH = imageSizeMm?.heightMm ?? baseW * aspect * (effScaleY / 100);
                     const modeLabel = ALL_DITHER_OPTIONS[imageLayer.ditherMode]?.label ?? imageLayer.ditherMode;
                     return (
                       <div

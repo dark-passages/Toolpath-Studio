@@ -70,13 +70,15 @@ export function mergeImportedDrawings(drawings: ImportedDrawing[]): ParsedSvgDoc
 
   for (const d of drawings) {
     if (!d.visible) continue;
-    const scale = Math.max(0.01, d.scalePct / 100);
+    const lockAspect = d.lockAspectRatio ?? true;
+    const scaleX = Math.max(0.01, d.scalePct / 100);
+    const scaleY = Math.max(0.01, (lockAspect ? d.scalePct : (d.scaleYPct ?? d.scalePct)) / 100);
     const shortName = d.doc.fileName.replace(/\.(svg|dxf)$/i, '');
 
     for (const p of d.doc.paths) {
       const pts = p.points.map((pt) => ({
-        x: pt.x * scale + d.offsetXMm,
-        y: pt.y * scale + d.offsetYMm,
+        x: pt.x * scaleX + d.offsetXMm,
+        y: pt.y * scaleY + d.offsetYMm,
       }));
       const bounds = computeBounds(pts);
       if (bounds.minX < minX) minX = bounds.minX;

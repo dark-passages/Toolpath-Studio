@@ -10,7 +10,7 @@ import { generateGCodeAndToolpath } from '../utils/gcodeGenerator';
 
 export type SerializableImageLayer = Pick<
   ProcessedImageLayer,
-  'layer' | 'widthMm' | 'heightMm' | 'runs'
+  'layer' | 'widthMm' | 'heightMm' | 'runs' | 'heightField'
 >;
 
 export interface ToolpathWorkerRequest {
